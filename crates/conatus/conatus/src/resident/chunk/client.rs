@@ -58,12 +58,12 @@ impl ResidentClient {
     /// Bytes in use on this client's device, every stream of it: what a
     /// model loaded onto the host's device adds (the Meaning receipt's
     /// single-device check). CubeCL 0.11 reads memory through its report,
-    /// where pre.4 had `memory_usage`.
+    /// where pre.4 had `memory_usage`; 0.12.0-pre.3 names the field `in_use_bytes`.
     pub fn bytes_in_use(&self) -> u64 {
         self.compute
             .memory_report(cubecl::MemoryScope::Device)
             .usage()
-            .bytes_in_use
+            .in_use_bytes
     }
 
     pub fn device(&self) -> &WgpuDevice {
