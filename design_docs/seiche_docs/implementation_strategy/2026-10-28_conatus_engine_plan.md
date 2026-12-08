@@ -117,5 +117,6 @@ Nexus is reconsidered as a backend seat when a product's tactile body count outg
 
 ## Progress
 
+- 2026-12-08: T2's store half (`nisus` as the world store with a chunk map, one revision, a revision log and additive writes; rulings 330 and 331, refined by Isocosm case 1312) is S1 of `2026-12-08_hunk_seams_plan.md`; T2's conatus half (ruling 332's source stamp) and the consumer adoption stay here. TN's name question is answered by Isocosm case 1314 (the crate keeps `tenant`), and TN closes with that plan's S5b, where the kiss3d wrapper leaves (Isocosm case 1313). Nothing built.
 - 2026-11-12: the backend constraint and NX's done-condition amended to Isocosm `sim-host` D8 (`isocosm/mesocosm/design_docs/2026-10-28_sim_host_plan.md`): a backend proposes, the sim admits and records, and 604 binds the CPU fallback only. Nothing built. The dynamics grammar plan (G8), now in graphshell (`design_docs/graphshell_docs/implementation_strategy/2026-10-28_dynamics_grammar_plan.md`), is amended to match (graphshell e13bb95e).
 - 2026-10-28: cut from `2026-08-22_conatus_engine_plan.md`; nothing new landed.

@@ -23,6 +23,7 @@ It describes `crates/conatus/`: `numen`, `seiche`, `seiche-model`, `conatus`,
 ### seiche_docs/implementation_strategy/
 
 - [conatus_engine_plan](seiche_docs/implementation_strategy/2026-10-28_conatus_engine_plan.md) — **cut 2026-10-28**: the conatus spatial runtime: voxel store, body bindings, resident views, the kiss3d tenant.
+- [hunk_seams_plan](seiche_docs/implementation_strategy/2026-12-08_hunk_seams_plan.md) — **plan, 2026-12-08**: the five seams Isocosm's hunks plan waits on: the site store in `nisus` (T2's store half), joints, shared voxel shapes and explicit mass in `conatus`, content grids in `modulus`'s atlas, `tenant` as plain data (TN's close).
 
 ### seiche_docs/research/
 
