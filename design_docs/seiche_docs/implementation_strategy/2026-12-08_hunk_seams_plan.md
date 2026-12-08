@@ -1,7 +1,8 @@
 # Hunk seams: what Seiche lands for Isocosm's hunks
 
-**Status:** 2026-12-08: plan. Nothing built. One question open, the names
-(`hunk_seams D1`). Read at Seiche `552ee68` and Isocosm `d0cb05b`.
+**Status:** 2026-12-08: plan. Nothing built; no question open (the names
+settled as `hunk_seams D1`). Read at Seiche `552ee68` and Isocosm
+`d0cb05b`.
 
 **For:** the five seams Isocosm's hunks plan
 (`isocosm/design_docs/2026-12-07_hunks_plan.md`, "What Seiche lands") waits
@@ -59,8 +60,8 @@ private fields and bodies are illustrative.
   `cargo test --workspace` before each landing, and `cargo check
   --workspace --all-features --all-targets` where a feature is touched.
 - **Names.** None is coined in the work. Those this plan needs are under
-  Names; the unsettled ones wait on `hunk_seams D1`. Error variants and
-  methods follow each crate's existing ones.
+  Names, settled by `hunk_seams D1`; a further one goes to Questions.
+  Error variants and methods follow each crate's existing ones.
 
 ## Names
 
@@ -68,11 +69,11 @@ private fields and bodies are illustrative.
 | --- | --- | --- |
 | `SiteStore` | `nisus` | Isocosm case 1314; 1312 puts it in nisus |
 | joint; `Fixed`, `Hinge`, `Ball` | `conatus` | The brief's §5 `JointKind` |
-| `JointId`, `JointDesc`, `JointKind` | `conatus` | The brief's word in conatus's `BodyId`/`BodyDesc` pattern (D1) |
-| `ShapeId`, `ColliderShape::Shared` | `conatus` | Proposed (D1) |
-| `MassProperties` | `conatus` | Proposed (D1); Rapier's word, Rapier staying private |
-| `ContentMap` | `modulus` | Proposed (D1) |
-| `LIGHT_BLOCK_WGSL`, `LightError` | `tenant` | Proposed (D1), after `BRICK_DDA_WGSL` and `BrickMapError` |
+| `JointId`, `JointDesc`, `JointKind` | `conatus` | The brief's word in conatus's `BodyId`/`BodyDesc` pattern; D1 |
+| `ShapeId`, `ColliderShape::Shared` | `conatus` | D1 |
+| `MassProperties` | `conatus` | D1; Rapier's word, Rapier staying private |
+| `ContentMap` | `modulus` | D1 |
+| `LIGHT_BLOCK_WGSL`, `LightError` | `tenant` | D1, after `BRICK_DDA_WGSL` and `BrickMapError` |
 | feature `kiss3d` | `tenant` | The dependency's name |
 
 ## S1. The site store (`nisus`)
@@ -596,17 +597,22 @@ recorded by the hunks plan's H18.
 
 ## Questions
 
-- **`hunk_seams D1`, the names in Names.** Recommended: take the list.
-  `JointId`, `JointDesc` and `JointKind` put the brief's word into
-  conatus's pattern; `ShapeId` and `ColliderShape::Shared` name a shape
-  inserted once that colliders name; `MassProperties` is the word physics
-  engines use; `ContentMap` sits beside `BrickMap`, keyed by content
-  address; `LIGHT_BLOCK_WGSL` and `LightError` follow `BRICK_DDA_WGSL` and
-  `BrickMapError`.
+None open. A question raised during the work takes the next
+`hunk_seams D<n>`.
 
 ## Decisions
 
-None yet. A decision takes the next `hunk_seams D<n>` in answer order.
+- **D1, the names (2026-12-08):** "Take the list" (by card; recommended
+  over going through them one at a time and renaming some in chat).
+  `JointId`, `JointDesc` and `JointKind` put the brief's word into
+  conatus's `BodyId`/`BodyDesc` pattern; `ShapeId` and
+  `ColliderShape::Shared` name a shape inserted once that colliders name;
+  `MassProperties` is the word physics engines use, Rapier's included,
+  which stays private; `ContentMap` sits beside `BrickMap`, keyed by
+  content address; `LIGHT_BLOCK_WGSL` and `LightError` follow
+  `BRICK_DDA_WGSL` and `BrickMapError`.
+
+  Links: area Naming · draws on isocosm:1314, isocosm:naming.3 · summary The hunk seams take JointId, JointDesc, JointKind, ShapeId, ColliderShape::Shared, MassProperties, ContentMap, LIGHT_BLOCK_WGSL and LightError.
 
 ## Findings
 
@@ -634,3 +640,4 @@ None yet. A decision takes the next `hunk_seams D<n>` in answer order.
 
 - 2026-12-08: plan written from the hunks brief and plan at Isocosm
   `d0cb05b` and Seiche `552ee68`.
+- 2026-12-08: Mark settled the names (D1, "Take the list"); nothing built.
