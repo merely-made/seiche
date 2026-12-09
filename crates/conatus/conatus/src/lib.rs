@@ -25,6 +25,8 @@ mod clock;
 mod command;
 #[cfg(feature = "bodies")]
 mod engine;
+#[cfg(feature = "bodies")]
+mod joint;
 #[cfg(feature = "resident")]
 pub mod resident;
 #[cfg(feature = "bodies")]
@@ -35,8 +37,8 @@ mod world;
 #[cfg(feature = "bodies")]
 pub use body::{
     BodyDesc, BodyId, BodyKind, BodyState, CharacterAutostep, CharacterCollision, CharacterConfig,
-    CharacterMove, ColliderDesc, ColliderId, ColliderShape, CollisionLayers, Material,
-    SpatialFilter, Transform, Velocity, VoxelChange,
+    CharacterMove, ColliderDesc, ColliderId, ColliderShape, CollisionLayers, MassProperties,
+    Material, ShapeId, SpatialFilter, Transform, Velocity, VoxelChange,
 };
 #[cfg(feature = "bodies")]
 pub use clock::{ClockAdvance, ClockError, FixedClock};
@@ -44,6 +46,8 @@ pub use clock::{ClockAdvance, ClockError, FixedClock};
 pub use command::{BodyCommand, CommandEffect, CommandId, CommandResult};
 #[cfg(feature = "bodies")]
 pub use engine::{Engine, EngineConfig, EngineConfigError, EngineError, FrameUpdate};
+#[cfg(feature = "bodies")]
+pub use joint::{JointDesc, JointId, JointKind};
 #[cfg(feature = "bodies")]
 pub use nisus::{
     VoxelAddress, VoxelCellChange, VoxelCellEdit, VoxelChunk, VoxelChunkError, VoxelEdit,

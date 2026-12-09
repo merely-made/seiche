@@ -4,26 +4,25 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // SPDX-License-Identifier: MPL-2.0
 
-//! The shared device: what the tenant asks of it, and the handles it borrows.
+//! The shared device: what a pass asks of it, and the handles passes borrow.
 
-/// What the tenant asks of a device a host boots for several tenants.
-///
-/// Every capability beyond these degrades at run time: clustered lights
-/// need compute and three fragment storage buffers, skinning and morphs
-/// five vertex storage buffers, and without them the tenant falls back to
-/// eight fixed lights and rest poses.
+/// What a pass asks of a device a host boots for several passes; the host
+/// takes the union of its passes' needs.
 #[derive(Clone, Debug, Default)]
 pub struct DeviceNeeds {
-    /// Features the tenant cannot work without.
+    /// Features the pass cannot work without.
     pub required_features: wgpu::Features,
-    /// Features the tenant uses when the adapter has them.
+    /// Features the pass uses when the adapter has them.
     pub optional_features: wgpu::Features,
-    /// Limits the tenant needs; `None` is wgpu's defaults.
+    /// Limits the pass needs; `None` is wgpu's defaults.
     pub limits: Option<wgpu::Limits>,
 }
 
 impl DeviceNeeds {
-    /// The tenant's needs: nothing beyond wgpu's defaults.
+    /// The kiss3d wrapper's needs: nothing beyond wgpu's defaults. Its
+    /// clustered lights and skinning degrade at run time without compute
+    /// and storage buffers.
+    #[cfg(feature = "kiss3d")]
     pub fn tenant() -> Self {
         Self::default()
     }

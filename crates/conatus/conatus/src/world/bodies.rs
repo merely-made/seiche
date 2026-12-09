@@ -27,6 +27,7 @@ impl BodyWorld {
             active_interactions: BTreeSet::new(),
             pending_events: Vec::new(),
             query_stale: BTreeSet::new(),
+            joints: joints::JointTable::default(),
         })
     }
 
@@ -63,11 +64,21 @@ impl BodyWorld {
         Ok(())
     }
 
+    /// # Errors
+    ///
+    /// Refuses, changing nothing, a body that fails validation
+    /// (`InvalidBody`, `InvalidCollider`) and a collider naming a shape the
+    /// table does not hold (`UnknownShape`).
     pub fn spawn(&mut self, desc: BodyDesc) -> Result<BodyId, BodyError> {
         validate_body(&desc)?;
+        for collider in &desc.colliders {
+            if let ColliderShape::Shared { shape } = collider.shape {
+                self.backend.ensure_shape(shape)?;
+            }
+        }
         let id = self.reserve_id();
 
-        self.backend.insert(id, desc);
+        self.backend.insert(id, desc)?;
 
         let revision = self.bump_revision();
         let slot = &mut self.slots[id.slot() as usize];
@@ -78,8 +89,15 @@ impl BodyWorld {
         Ok(id)
     }
 
+    /// Remove a body; its joints go with it and are reported in the next
+    /// step's `removed_joints`.
+    ///
+    /// # Errors
+    ///
+    /// Refuses an unknown or stale body (`UnknownBody`).
     pub fn despawn(&mut self, id: BodyId) -> Result<BodyState, BodyError> {
         let state = self.state(id).ok_or(BodyError::UnknownBody(id))?;
+        self.drop_joints_of(id);
         let ended: Vec<_> = self
             .active_interactions
             .iter()
@@ -360,6 +378,7 @@ impl BodyWorld {
         let current_interactions = self.backend.collect_interactions();
         let mut interactions = self.drain_events();
         let removed = self.drain_removed();
+        let removed_joints = self.drain_removed_joints();
         let voxel_changes = self.drain_voxel_changes();
         interactions.extend(
             current_interactions
@@ -394,6 +413,7 @@ impl BodyWorld {
             removed,
             voxel_changes,
             interactions,
+            removed_joints,
         })
     }
 

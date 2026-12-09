@@ -15,20 +15,22 @@
 //! a seeded spread of boxes and rays from near the origin to 240,000 voxels
 //! out.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use super::*;
 use crate::trace::brick_material_at;
 
 mod accumulated;
+mod content;
 mod exact;
 mod scenes;
 
 use accumulated::accumulated;
 use exact::{Exact, exact};
 use scenes::{
-    BOARD_FAR, Ray, TEXTURE, board_frame, board_map, board_ray, board_sample, stress_scenes,
+    BOARD_FAR, Ray, Stream, TEXTURE, board_frame, board_map, board_ray, board_sample, material_of,
+    stress_scenes,
 };
 
 /// A ray whose walks disagree within this many f32 ulps of a tie is at

@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod joints;
 mod queries;
 
 pub(super) use queries::VoxelCellWalk;
@@ -14,16 +15,16 @@ use rapier3d::control::{
     CharacterAutostep as RapierCharacterAutostep, CharacterLength, KinematicCharacterController,
 };
 use rapier3d::prelude::{
-    ColliderBuilder, ColliderHandle, Group, IVector, InteractionGroups, InteractionTestMode,
-    PhysicsWorld, QueryFilter as RapierQueryFilter, QueryFilterFlags, RigidBodyBuilder,
-    RigidBodyHandle, RigidBodyType, Rotation, SharedShape, Vector,
+    ColliderBuilder, ColliderHandle, Group, IVector, ImpulseJointHandle, InteractionGroups,
+    InteractionTestMode, Matrix, PhysicsWorld, QueryFilter as RapierQueryFilter, QueryFilterFlags,
+    RigidBodyBuilder, RigidBodyHandle, RigidBodyType, Rotation, SharedShape, Vector,
 };
 
 use super::{BodyError, Interaction, InteractionKey, RayHit};
 use crate::{
     BodyDesc, BodyId, BodyKind, BodyState, CharacterCollision, CharacterConfig, CharacterMove,
-    ColliderDesc, ColliderId, ColliderShape, CollisionLayers, SpatialFilter, Transform, Velocity,
-    VoxelEdit,
+    ColliderDesc, ColliderId, ColliderShape, CollisionLayers, JointId, MassProperties, ShapeId,
+    SpatialFilter, Transform, Velocity, VoxelEdit,
 };
 
 struct RapierBody {
@@ -37,6 +38,9 @@ struct RapierBody {
 pub(super) struct RapierBodyBackend {
     physics: PhysicsWorld,
     bodies: BTreeMap<BodyId, RapierBody>,
+    joints: BTreeMap<JointId, ImpulseJointHandle>,
+    shapes: BTreeMap<ShapeId, SharedShape>,
+    next_shape: u64,
 }
 
 impl RapierBodyBackend {
@@ -46,6 +50,9 @@ impl RapierBodyBackend {
         Self {
             physics,
             bodies: BTreeMap::new(),
+            joints: BTreeMap::new(),
+            shapes: BTreeMap::new(),
+            next_shape: 0,
         }
     }
 
@@ -57,8 +64,14 @@ impl RapierBodyBackend {
         self.physics.gravity = vector(gravity);
     }
 
-    pub(super) fn insert(&mut self, id: BodyId, desc: BodyDesc) {
-        let builder = match desc.kind {
+    /// Insert a validated body whose shared shapes the world has checked.
+    pub(super) fn insert(&mut self, id: BodyId, desc: BodyDesc) -> Result<(), BodyError> {
+        let shapes = desc
+            .colliders
+            .iter()
+            .map(|collider| self.resolve_shape(&collider.shape))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut builder = match desc.kind {
             BodyKind::Fixed => RigidBodyBuilder::fixed(),
             BodyKind::Dynamic => RigidBodyBuilder::dynamic(),
             BodyKind::KinematicPosition => RigidBodyBuilder::kinematic_position_based(),
@@ -72,18 +85,26 @@ impl RapierBodyBackend {
         .gravity_scale(desc.gravity_scale)
         .ccd_enabled(desc.continuous_collision_detection)
         .user_data(id.raw() as u128);
+        if let Some(mass) = desc.mass {
+            builder = builder.additional_mass_properties(mass_properties(mass));
+        }
 
         let body = self.physics.insert_body(builder);
         let mut colliders = Vec::with_capacity(desc.colliders.len());
-        for (part, collider) in desc.colliders.into_iter().enumerate() {
+        let explicit = desc.mass.is_some();
+        for (part, (collider, shape)) in desc.colliders.into_iter().zip(shapes).enumerate() {
             let collider_id = ColliderId::new(id, part as u32);
-            colliders.push(
-                self.physics
-                    .insert_collider(collider_builder(collider, collider_id), Some(body)),
-            );
+            colliders.push(self.physics.insert_collider(
+                collider_builder(collider, shape, explicit, collider_id),
+                Some(body),
+            ));
         }
+        // Mass now, so an impulse before the first step meets the body's
+        // mass; the step would compute the same values.
+        self.physics.bodies[body].recompute_mass_properties_from_colliders(&self.physics.colliders);
         let previous = self.bodies.insert(id, RapierBody { body, colliders });
         debug_assert!(previous.is_none(), "BodyWorld reserved an occupied body id");
+        Ok(())
     }
 
     pub(super) fn remove(&mut self, id: BodyId) -> Result<(), BodyError> {
@@ -312,7 +333,7 @@ impl RapierBodyBackend {
         shape: &ColliderShape,
         filter: SpatialFilter,
     ) -> Result<Vec<ColliderId>, BodyError> {
-        let shape = shared_shape(shape);
+        let shape = self.resolve_shape(shape)?;
         let query_filter = self.query_filter(filter)?;
         let mut hits: Vec<_> = self
             .physics
@@ -422,10 +443,16 @@ impl RapierBodyBackend {
     }
 }
 
-fn collider_builder(desc: ColliderDesc, id: ColliderId) -> ColliderBuilder {
-    ColliderBuilder::new(shared_shape(&desc.shape))
+/// `explicit`: the body carries its whole mass, so the collider adds none.
+fn collider_builder(
+    desc: ColliderDesc,
+    shape: SharedShape,
+    explicit: bool,
+    id: ColliderId,
+) -> ColliderBuilder {
+    ColliderBuilder::new(shape)
         .position(pose(desc.local_transform))
-        .density(desc.material.density)
+        .density(if explicit { 0.0 } else { desc.material.density })
         .friction(desc.material.friction)
         .restitution(desc.material.restitution)
         .sensor(desc.sensor)
@@ -433,7 +460,9 @@ fn collider_builder(desc: ColliderDesc, id: ColliderId) -> ColliderBuilder {
         .user_data(collider_user_data(id))
 }
 
-fn shared_shape(shape: &ColliderShape) -> SharedShape {
+/// A backend shape built from a description; `Shared` resolves through the
+/// table ([`RapierBodyBackend::resolve_shape`]) and never reaches here.
+fn owned_shape(shape: &ColliderShape) -> SharedShape {
     match shape {
         ColliderShape::Sphere { radius } => SharedShape::ball(*radius),
         ColliderShape::Box { half_extents } => {
@@ -454,7 +483,18 @@ fn shared_shape(shape: &ColliderShape) -> SharedShape {
             let occupied: Vec<_> = occupied.iter().copied().map(ivector).collect();
             SharedShape::voxels(vector(*cell_size), &occupied)
         },
+        ColliderShape::Shared { .. } => unreachable!("shared shapes resolve through the table"),
     }
+}
+
+fn mass_properties(mass: MassProperties) -> rapier3d::prelude::MassProperties {
+    let [xx, yy, zz, xy, xz, yz] = mass.inertia;
+    let inertia = Matrix::from_cols(
+        Vector::new(xx, xy, xz),
+        Vector::new(xy, yy, yz),
+        Vector::new(xz, yz, zz),
+    );
+    rapier3d::prelude::MassProperties::with_inertia_matrix(vector(mass.centre), mass.mass, inertia)
 }
 
 fn collider_user_data(id: ColliderId) -> u128 {

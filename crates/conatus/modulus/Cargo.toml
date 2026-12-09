@@ -13,5 +13,9 @@ categories = ["game-engines", "graphics", "rendering::data-formats"]
 [dependencies]
 bytemuck = { version = "1", features = ["derive"] }
 
+[dev-dependencies]
+# wgpu's naga, to validate the shared WGSL and read its layout.
+naga = { version = "30", features = ["wgsl-in"] }
+
 [lints]
 workspace = true

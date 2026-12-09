@@ -8,8 +8,8 @@ use std::{collections::BTreeMap, error::Error, fmt};
 
 use crate::{
     BodyCommand, BodyError, BodyId, BodyState, BodyWorld, ClockError, CommandId, CommandResult,
-    FixedClock, InteractionEvent, Phase, Resources, StepUpdate, SystemContext, SystemError,
-    VoxelChange,
+    FixedClock, InteractionEvent, JointId, Phase, Resources, StepUpdate, SystemContext,
+    SystemError, VoxelChange,
     command::CommandQueue,
     schedule::{ScheduledSystem, context},
 };
@@ -130,6 +130,9 @@ pub struct FrameUpdate {
     /// Results from structural commands applied at tick/phase boundaries.
     /// A failed command does not prevent unrelated systems from advancing.
     pub commands: Vec<CommandResult>,
+    /// Joints that went with a despawned body during this host frame, in id
+    /// order.
+    pub removed_joints: Vec<JointId>,
 }
 
 /// The shared fixed-step spatial runtime.
@@ -224,6 +227,7 @@ impl Engine {
         let mut latest = BTreeMap::<BodyId, BodyState>::new();
         let mut interactions = self.bodies.drain_events();
         let mut removed = self.bodies.drain_removed();
+        let mut removed_joints = self.bodies.drain_removed_joints();
         let mut voxel_changes = self.bodies.drain_voxel_changes();
         let mut command_results = Vec::new();
         let dt = self.clock.step_seconds();
@@ -246,12 +250,14 @@ impl Engine {
                 latest.insert(state.id, state);
             }
             removed.extend(update.removed);
+            removed_joints.extend(update.removed_joints);
             voxel_changes.extend(update.voxel_changes);
             interactions.extend(update.interactions);
             for state in self.bodies.drain_changes() {
                 latest.insert(state.id, state);
             }
             removed.extend(self.bodies.drain_removed());
+            removed_joints.extend(self.bodies.drain_removed_joints());
             voxel_changes.extend(self.bodies.drain_voxel_changes());
             interactions.extend(self.bodies.drain_events());
         }
@@ -267,6 +273,8 @@ impl Engine {
         }
         removed.sort_unstable();
         removed.dedup();
+        removed_joints.sort_unstable();
+        removed_joints.dedup();
 
         Ok(FrameUpdate {
             steps,
@@ -279,6 +287,7 @@ impl Engine {
             voxel_changes,
             interactions,
             commands: command_results,
+            removed_joints,
         })
     }
 

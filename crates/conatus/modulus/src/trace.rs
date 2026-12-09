@@ -14,7 +14,7 @@
 //!
 //! [`BRICK_DDA_WGSL`]: crate::BRICK_DDA_WGSL
 
-use crate::{BRICK_EDGE, BrickMap, BrickTraceSpace};
+use crate::{BRICK_EDGE, BrickMap, BrickTraceSpace, ContentMap};
 
 /// The voxel a walk stopped in: the shader's `BrickHit`, and which voxel.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,49 +58,83 @@ impl BrickMap {
     /// shorter than the offset is [`BrickTrace::Clear`].
     pub fn trace(&self, eye: [f32; 3], direction: [f32; 3], far: f32) -> BrickTrace {
         let space = BrickTraceSpace::from_map(self);
-        let [enter, exit] = brick_ray_box(&space, far, eye, direction);
-        let start_t = enter.max(0.0) + 0.0001;
-        if enter > exit || start_t > exit {
+        walk(&space, eye, direction, far, |voxel| {
+            brick_material_at(self, voxel)
+        })
+    }
+}
+
+impl ContentMap {
+    /// The first voxel with a material along `eye + direction * t` through
+    /// one resident content, in content-local voxels, walked as `brick_dda`
+    /// walks it with the content's [`BrickTraceSpace`]; `None` when the
+    /// content is not resident. The host maps its ray into the hit thing's
+    /// frame. Otherwise as [`BrickMap::trace`].
+    pub fn trace(
+        &self,
+        address: [u8; 32],
+        eye: [f32; 3],
+        direction: [f32; 3],
+        far: f32,
+    ) -> Option<BrickTrace> {
+        let space = self.space(address)?;
+        Some(walk(&space, eye, direction, far, |voxel| {
+            self.material_at(address, voxel)
+        }))
+    }
+}
+
+/// `brick_dda` over one space and a material lookup: the one walk both maps
+/// take.
+pub(crate) fn walk(
+    space: &BrickTraceSpace,
+    eye: [f32; 3],
+    direction: [f32; 3],
+    far: f32,
+    material_at: impl Fn([i32; 3]) -> u8,
+) -> BrickTrace {
+    let [enter, exit] = brick_ray_box(space, far, eye, direction);
+    let start_t = enter.max(0.0) + 0.0001;
+    if enter > exit || start_t > exit {
+        return BrickTrace::Clear;
+    }
+    let low = [0, 1, 2].map(|i| space.world_min[i] as i32);
+    let high = [0, 1, 2].map(|i| low[i] + space.pointer_extent[i] as i32 * 8 - 1);
+    let mut voxel = [0, 1, 2].map(|i| {
+        let floor = (eye[i] + direction[i] * start_t).floor() as i32;
+        floor.max(low[i]).min(high[i])
+    });
+    let step = direction.map(|v| if v >= 0.0 { 1 } else { -1 });
+    let mut crossing = [0, 1, 2].map(|i| brick_crossing(eye[i], direction[i], voxel[i]));
+    let mut t = start_t;
+    let mut normal = [0.0, 1.0, 0.0];
+    for _ in 0..1024 {
+        let material = material_at(voxel);
+        if material != 0 {
+            return BrickTrace::Hit(BrickHit {
+                voxel,
+                material,
+                t,
+                normal,
+            });
+        }
+        let axis = if crossing[0] <= crossing[1] && crossing[0] <= crossing[2] {
+            0
+        } else if crossing[1] <= crossing[2] {
+            1
+        } else {
+            2
+        };
+        t = crossing[axis];
+        voxel[axis] += step[axis];
+        crossing[axis] = brick_crossing(eye[axis], direction[axis], voxel[axis]);
+        normal = [0.0; 3];
+        normal[axis] = -step[axis] as f32;
+        if t > exit || t > far {
             return BrickTrace::Clear;
         }
-        let low = [0, 1, 2].map(|i| space.world_min[i] as i32);
-        let high = [0, 1, 2].map(|i| low[i] + space.pointer_extent[i] as i32 * 8 - 1);
-        let mut voxel = [0, 1, 2].map(|i| {
-            let floor = (eye[i] + direction[i] * start_t).floor() as i32;
-            floor.max(low[i]).min(high[i])
-        });
-        let step = direction.map(|v| if v >= 0.0 { 1 } else { -1 });
-        let mut crossing = [0, 1, 2].map(|i| brick_crossing(eye[i], direction[i], voxel[i]));
-        let mut t = start_t;
-        let mut normal = [0.0, 1.0, 0.0];
-        for _ in 0..1024 {
-            let material = brick_material_at(self, voxel);
-            if material != 0 {
-                return BrickTrace::Hit(BrickHit {
-                    voxel,
-                    material,
-                    t,
-                    normal,
-                });
-            }
-            let axis = if crossing[0] <= crossing[1] && crossing[0] <= crossing[2] {
-                0
-            } else if crossing[1] <= crossing[2] {
-                1
-            } else {
-                2
-            };
-            t = crossing[axis];
-            voxel[axis] += step[axis];
-            crossing[axis] = brick_crossing(eye[axis], direction[axis], voxel[axis]);
-            normal = [0.0; 3];
-            normal[axis] = -step[axis] as f32;
-            if t > exit || t > far {
-                return BrickTrace::Clear;
-            }
-        }
-        BrickTrace::Exhausted
     }
+    BrickTrace::Exhausted
 }
 
 /// `brick_ray_box`: the ray's `[enter, exit]` through the pointer volume,

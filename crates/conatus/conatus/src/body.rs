@@ -128,6 +128,38 @@ pub enum ColliderShape {
         cell_size: [f32; 3],
         occupied: Vec<[i32; 3]>,
     },
+    /// A shape inserted with [`crate::BodyWorld::insert_shape`], built once
+    /// and shared by every collider naming it. Serialized as `id`, since the
+    /// enum's tag is `shape`.
+    Shared {
+        #[serde(rename = "id")]
+        shape: ShapeId,
+    },
+}
+
+/// A shape in the world's shape table. Ids are never reused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ShapeId(u64);
+
+impl ShapeId {
+    pub const fn from_raw(raw: u64) -> Self {
+        Self(raw)
+    }
+
+    pub const fn raw(self) -> u64 {
+        self.0
+    }
+}
+
+/// A body's mass, given whole: with it, colliders add none.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MassProperties {
+    pub mass: f32,
+    /// Body-local centre of mass.
+    pub centre: [f32; 3],
+    /// About `centre`, body-local: xx, yy, zz, xy, xz, yz.
+    pub inertia: [f32; 6],
 }
 
 impl ColliderShape {
@@ -321,6 +353,9 @@ pub struct BodyDesc {
     pub gravity_scale: f32,
     pub continuous_collision_detection: bool,
     pub colliders: Vec<ColliderDesc>,
+    /// `Some`: the body's mass is exactly this and its colliders add none;
+    /// `None`: density times each collider's volume.
+    pub mass: Option<MassProperties>,
 }
 
 impl BodyDesc {
@@ -334,6 +369,7 @@ impl BodyDesc {
             gravity_scale: 1.0,
             continuous_collision_detection: false,
             colliders: Vec::new(),
+            mass: None,
         }
     }
 
@@ -381,6 +417,11 @@ impl BodyDesc {
 
     pub fn with_collider(mut self, collider: ColliderDesc) -> Self {
         self.colliders.push(collider);
+        self
+    }
+
+    pub fn with_mass(mut self, mass: MassProperties) -> Self {
+        self.mass = Some(mass);
         self
     }
 }

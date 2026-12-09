@@ -5,11 +5,15 @@
 
 // Product-neutral fragment-compatible voxel traversal. Pointer zero is air;
 // nonzero values identify one dense 8-cubed material slot in the atlas.
+// `pointer_base` is the grid's texel origin in its pointer texture, zero for
+// a terrain map; the slot arithmetic reads `atlas_slots.x` and `.z` only, so
+// one atlas holds terrain rows and content rows above them.
 
 struct BrickTraceSpace {
     world_min: vec4<f32>,
     pointer_extent: vec4<u32>,
     atlas_slots: vec4<u32>,
+    pointer_base: vec4<u32>,
 };
 
 @group(0) @binding(0) var brick_pointers: texture_3d<u32>;
@@ -32,7 +36,7 @@ fn brick_material_at(space: BrickTraceSpace, voxel: vec3<i32>) -> u32 {
     if (any(cell < vec3<i32>(0)) || any(cell >= limits)) {
         return 0u;
     }
-    let slot = textureLoad(brick_pointers, cell, 0).x;
+    let slot = textureLoad(brick_pointers, cell + vec3<i32>(space.pointer_base.xyz), 0).x;
     if (slot == 0u) {
         return 0u;
     }

@@ -51,6 +51,23 @@ pub enum BrickMapError {
         actual: usize,
         expected: usize,
     },
+    /// A content grid past the content map's page edge on an axis.
+    ContentTooLarge {
+        grid: [u32; 3],
+        page_edge: u32,
+    },
+    /// A pointer pool past the texture edge `maximum`, or one that cannot be
+    /// cut into pages: its edge is not the page edge times a power of two.
+    PoolExceeded {
+        pool_edge: u32,
+        maximum: u32,
+    },
+    /// A content map whose last row, counted from the atlas's first, is past
+    /// the rows the limits allow.
+    RowsExceeded {
+        rows: u32,
+        maximum: u32,
+    },
 }
 
 impl fmt::Display for BrickMapError {
@@ -101,6 +118,18 @@ impl fmt::Display for BrickMapError {
             } => write!(
                 formatter,
                 "brick {key:?} has {actual} bytes; expected {expected}"
+            ),
+            Self::ContentTooLarge { grid, page_edge } => write!(
+                formatter,
+                "content grid {grid:?} exceeds the {page_edge}-cell page edge"
+            ),
+            Self::PoolExceeded { pool_edge, maximum } => write!(
+                formatter,
+                "pointer pool edge {pool_edge} cannot be paged within the {maximum}-texel 3D texture edge"
+            ),
+            Self::RowsExceeded { rows, maximum } => write!(
+                formatter,
+                "the atlas needs {rows} rows; the limits allow {maximum}"
             ),
         }
     }

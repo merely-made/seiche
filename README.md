@@ -1,9 +1,9 @@
 # Seiche
 
 Seiche is the family's spatial runtime. It holds bodies and their collisions,
-voxel chunks and the sparse-brick presentation ABI, fields and their algebra,
-the force integration that turns fields and laws into motion, and the lit
-body tenant that draws rigid and glTF bodies on a host's device. A host feeds
+voxel chunks and site stores, the sparse-brick presentation ABI, fields and
+their algebra, the force integration that turns fields and laws into motion,
+and the plain render data (device, camera, light block) its consumers share. A host feeds
 it node keys, positions and a device; Seiche integrates. Nothing here depends
 on a graph kernel, a canvas or a renderer of its own.
 
@@ -14,10 +14,10 @@ on a graph kernel, a canvas or a renderer of its own.
 | `crates/conatus/numen` | `numen` | Field truth and evaluation: scalar and vector fields, couplings, edge paths, the registry and projection; opt-in Rhai authoring and Burn lowering |
 | `crates/conatus/seiche` | `seiche` | Force integration on Rapier 2D: built-in layout forces, tensorized repulsion, field couplings, scenes, fluid, the dynamics spec; optional actor thread and lagged GPU evaluator |
 | `crates/conatus/seiche-model` | `seiche-model` | The rapier-free model of seiche (node keys, colliders, scene specs, roles, the field clock, the layout view); `seiche` re-exports it under its old paths |
-| `crates/conatus/conatus` | `conatus` | Host-neutral 3D body, collision, query and fixed-step runtime on Rapier 3D, and the opt-in device-resident lane on CubeCL |
-| `crates/conatus/nisus` | `nisus` | Generic revisioned voxel chunk and edit mechanics |
-| `crates/conatus/modulus` | `modulus` | The sparse-brick presentation ABI and WGSL voxel traversal |
-| `crates/conatus/tenant` | `tenant` | The lit body tenant over a reshaped kiss3d fork (by rev), drawn into the host's targets |
+| `crates/conatus/conatus` | `conatus` | Host-neutral 3D body, collision, joint, query and fixed-step runtime on Rapier 3D, and the opt-in device-resident lane on CubeCL |
+| `crates/conatus/nisus` | `nisus` | Generic revisioned voxel chunk and edit mechanics, and the site store of deviation bricks |
+| `crates/conatus/modulus` | `modulus` | The sparse-brick presentation ABI and WGSL voxel traversal, for terrain and content grids |
+| `crates/conatus/tenant` | `tenant` | Plain render data (host device, camera, light block and its GPU form); the kiss3d body wrapper behind a default feature until it retires |
 
 `crates/conatus/README.md` gives the dependency direction. Every package keeps
 the name it had in Mere. `numen` and `seiche` keep their declared dynamics

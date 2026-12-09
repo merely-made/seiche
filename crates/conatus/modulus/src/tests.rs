@@ -8,6 +8,8 @@
 //! What the shader reads for a voxel is its CPU mirror's
 //! `brick_material_at`, beside `BrickMap::trace` in `trace.rs`.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::*;
 use crate::trace::brick_material_at;
 

@@ -16,9 +16,10 @@ use kiss3d::scene::{AnimationPlayer, SceneNode3d};
 use kiss3d::window::{CanvasSetup, NumSamples, Window};
 
 use crate::body::{BodyError, BodyId, Palette, PaletteMesh, Pose};
-use crate::camera::{Camera, FixedCamera};
+use crate::camera::Camera;
 use crate::device::HostDevice;
-use crate::light::{self, LightBlock};
+use crate::kiss::{self, FixedCamera};
+use crate::light::LightBlock;
 
 /// The tonemap from the HDR film to the target.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -204,8 +205,8 @@ impl Tenant {
             return false;
         }
         let _scope = self.context.enter();
-        light::place(block, &mut self.lights);
-        let (intensity, color) = light::ambient(block);
+        kiss::place(block, &mut self.lights);
+        let (intensity, color) = kiss::ambient(block);
         self.window.set_ambient(intensity);
         self.window.set_ambient_color(color);
         true

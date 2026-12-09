@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BodyDesc, BodyError, BodyId, BodyKind, BodyState, BodyWorld, CharacterConfig, CharacterMove,
-    ColliderId, Transform, Velocity, VoxelEdit, VoxelEditSummary,
+    ColliderId, JointDesc, JointId, Transform, Velocity, VoxelEdit, VoxelEditSummary,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -84,6 +84,12 @@ pub enum BodyCommand {
         collider: ColliderId,
         edits: Vec<VoxelEdit>,
     },
+    SpawnJoint {
+        joint: JointDesc,
+    },
+    RemoveJoint {
+        joint: JointId,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -93,6 +99,8 @@ pub enum CommandEffect {
     Despawned(BodyState),
     CharacterMoved(CharacterMove),
     VoxelsEdited(VoxelEditSummary),
+    JointSpawned(JointId),
+    JointRemoved(JointDesc),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -183,5 +191,11 @@ fn apply(
         BodyCommand::EditVoxels { collider, edits } => bodies
             .edit_voxels(collider, edits)
             .map(CommandEffect::VoxelsEdited),
+        BodyCommand::SpawnJoint { joint } => {
+            bodies.spawn_joint(joint).map(CommandEffect::JointSpawned)
+        },
+        BodyCommand::RemoveJoint { joint } => {
+            bodies.remove_joint(joint).map(CommandEffect::JointRemoved)
+        },
     }
 }

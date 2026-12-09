@@ -78,8 +78,14 @@ required-features = ["bodies"]
 name = "world_refresh"
 required-features = ["bodies"]
 
+[[test]]
+name = "world_joints"
+required-features = ["bodies"]
+
 [dev-dependencies]
 serde_json = "1"
+# Seeded draws in the joint and shape tests (Isocosm case 15).
+sha2 = "0.11"
 pollster = "0.4"
 seiche = { path = "../seiche" }
 euclid = "0.22"

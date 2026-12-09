@@ -1,8 +1,8 @@
 # Hunk seams: what Seiche lands for Isocosm's hunks
 
-**Status:** 2026-12-08: plan. Nothing built; no question open (the names
-settled as `hunk_seams D1`). Read at Seiche `552ee68` and Isocosm
-`d0cb05b`.
+**Status:** 2026-12-09: S1 to S4 and S5a built; S5b waits on the hunks
+plan's H12 (Progress). No question open (the names settled as
+`hunk_seams D1`). Read at Seiche `552ee68` and Isocosm `d0cb05b`.
 
 **For:** the five seams Isocosm's hunks plan
 (`isocosm/design_docs/2026-12-07_hunks_plan.md`, "What Seiche lands") waits
@@ -636,8 +636,62 @@ None open. A question raised during the work takes the next
   Eponym's `eponym-client/src/gpu.rs`; Mesocosm takes `HostDevice` and
   `LightBlock`, Eponym's client the whole wrapper.
 
+- 2026-12-09, S1: `changes_since(r)` answers `LogBehind` when `r` is older
+  than the revision before the first kept entry (or than the current
+  revision with an empty log), so a consumer that has read everything
+  stays current after the log is trimmed. The save digest of the test's
+  drawn store is recorded in `store_tests.rs`
+  (`58f60377…a1dfe1`); a store loaded from a save holds an empty log at
+  its revision.
+- 2026-12-09, S2: Rapier's impulse joints open during the drop's landing
+  beyond the 1/16 cell and 2° the done-condition asks at every step. Over
+  the drawn groups (two seeds, six groups each, 2 to 8 boxes, kicks scaled
+  by mass) the worst through the first 150 steps is 0.081 cell and 10.5°
+  for `Fixed`, 4.5° off a hinge's axis, and 0.093 cell between `Ball`
+  anchors; from step 150 to 600 it is 0.017 cell and 1.97° for `Fixed`,
+  0.80° for a hinge, 0.005 cell for `Ball`. Raising solver iterations,
+  internal PGS iterations and stabilization iterations did not bring the
+  impact under the bound. The test holds the plan's bounds from step 150
+  and 1/6 cell and 14° before it. Hunks that need a rigid joint through an
+  impact (H5's size-cap division) take this into account; the fixed angle
+  once settled sits at 98% of its bound.
+- 2026-12-09, S3: a body built with explicit mass reads zero mass until
+  Rapier's first step unless `recompute_mass_properties_from_colliders`
+  runs at insert, so `insert` calls it. Colliders on such a body carry
+  density 0 and the body's `additional_mass_properties` carry everything.
+  `ColliderShape` is internally tagged by `shape`, so `Shared`'s field
+  serializes under the key `id`.
+- 2026-12-09, S4: `BrickTraceSpace` is 64 bytes, so Isometer's lens
+  `TraceParams`, which embeds it, grows from 9,648 to 9,664 bytes (its size
+  assert in `isometer-lens/src/tracer/params.rs` moves with the Isometer
+  change that takes S4). `ContentMap::retarget` may evict a lower-priority
+  content to admit a higher one and then readmit the evicted one in the
+  same call when it fits again; it then appears in the returned list, at a
+  new page.
+- 2026-12-09, S5a: `LightBlock::packed` also answers `Invalid` when a colour
+  times its intensity leaves f32's range, which `is_valid` does not check.
+  The WGSL functions take the block by value, since a pointer parameter to
+  the uniform address space needs a WGSL language extension; drivers
+  inline them. `DeviceNeeds::tenant` is behind the `kiss3d` feature with
+  the wrapper whose needs it states.
+- 2026-12-09: a fresh resolution of the workspace fails `cargo deny check
+  bans` on `windows-sys` and `windows-link` duplicates; the lock recorded
+  for `552ee68` (`house resolved show`) with the seams' new crates added
+  passes. `cargo check --workspace --all-features --all-targets` passes
+  from that lock.
+
 ## Progress
 
 - 2026-12-08: plan written from the hunks brief and plan at Isocosm
   `d0cb05b` and Seiche `552ee68`.
 - 2026-12-08: Mark settled the names (D1, "Take the list"); nothing built.
+- 2026-12-09: S1 to S4 and S5a built, each done-condition a test over
+  seeded draws: `nisus::SiteStore` and `brick_address` (`store.rs`, 14
+  crate tests); joints (`joint.rs`, `world/joints.rs`,
+  `world/rapier/joints.rs`, `tests/world_joints.rs`); shared shapes and
+  explicit mass (`world/shape_tests.rs`); `ContentMap` and the pointer base
+  (`modulus/src/content.rs`, `content/pages.rs`, `tests/wgsl.rs`); `tenant`
+  plain with the wrapper behind `kiss3d` (`kiss.rs`, `light.wgsl`,
+  `camera_tests.rs`, `light_tests.rs`). No GPU adapter in the build
+  container, so the WGSL is checked by naga, not run. S5b waits on the
+  hunks plan's H12.

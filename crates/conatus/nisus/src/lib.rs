@@ -4,16 +4,21 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // SPDX-License-Identifier: MPL-2.0
 
-//! Generic revisioned voxel chunks and occupancy edits.
+//! Generic revisioned voxel chunks, the site store and occupancy edits.
 //!
 //! This package owns value mechanics only: chunk coordinates, revision-gated
-//! edits, dirty regions, and lowering material changes into occupancy changes.
+//! edits, dirty regions, a sparse store of the bricks that differ from a
+//! product-derived baseline ([`SiteStore`]), and lowering material changes
+//! into occupancy changes.
 //! Products retain durable voxel identity and admission policy; spatial
 //! runtimes decide how accepted occupancy edits affect colliders.
 
 use std::{collections::BTreeMap, error::Error, fmt};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
+
+mod store;
+pub use store::{SiteStore, brick_address};
 
 /// One backend-neutral occupancy edit in collider-local cell coordinates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -358,18 +363,76 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for VoxelChunk<T> {
     }
 }
 
+/// Why a chunk or site store refused.
+///
+/// The site store's: `LogBehind` (a consumer read at `since`, older than the
+/// log answers; `oldest` is the oldest last-read revision it answers),
+/// `LogAhead` (a read past the store's revision), `MissingBaseline` and
+/// `BaselineLength` (the baseline closure answered nothing or the wrong cell
+/// count), `AddressMismatch`, `DanglingAddress` and `UnheldContent` (a save
+/// whose content does not hash to its address, a deviation naming absent
+/// content, content no deviation names), `StoreCellTooLarge` (a store cell
+/// outside collider coordinates).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VoxelChunkError {
     EmptyExtent,
-    ExtentTooLarge { extent: [u32; 3] },
-    CellCountOverflow { extent: [u32; 3] },
-    CellCountMismatch { expected: usize, actual: usize },
-    AllocationFailed { cells: usize },
-    StaleRevision { expected: u64, actual: u64 },
-    BatchTooLarge { requested: usize, limit: usize },
-    CellOutOfBounds { cell: [u32; 3], extent: [u32; 3] },
-    CellCoordinateTooLarge { cell: [u32; 3] },
+    ExtentTooLarge {
+        extent: [u32; 3],
+    },
+    CellCountOverflow {
+        extent: [u32; 3],
+    },
+    CellCountMismatch {
+        expected: usize,
+        actual: usize,
+    },
+    AllocationFailed {
+        cells: usize,
+    },
+    StaleRevision {
+        expected: u64,
+        actual: u64,
+    },
+    BatchTooLarge {
+        requested: usize,
+        limit: usize,
+    },
+    CellOutOfBounds {
+        cell: [u32; 3],
+        extent: [u32; 3],
+    },
+    CellCoordinateTooLarge {
+        cell: [u32; 3],
+    },
     RevisionOverflow,
+    LogBehind {
+        since: u64,
+        oldest: u64,
+    },
+    LogAhead {
+        since: u64,
+        revision: u64,
+    },
+    MissingBaseline {
+        chunk: [i64; 3],
+    },
+    BaselineLength {
+        chunk: [i64; 3],
+        expected: usize,
+        actual: usize,
+    },
+    AddressMismatch {
+        address: [u8; 32],
+    },
+    DanglingAddress {
+        chunk: [i64; 3],
+    },
+    UnheldContent {
+        address: [u8; 32],
+    },
+    StoreCellTooLarge {
+        cell: [i64; 3],
+    },
 }
 
 impl fmt::Display for VoxelChunkError {
@@ -418,11 +481,54 @@ impl fmt::Display for VoxelChunkError {
                 )
             },
             Self::RevisionOverflow => formatter.write_str("voxel chunk revision overflow"),
+            Self::LogBehind { since, oldest } => write!(
+                formatter,
+                "site store log answers reads from revision {oldest}, consumer read at {since}"
+            ),
+            Self::LogAhead { since, revision } => write!(
+                formatter,
+                "consumer read at revision {since}, past the site store's {revision}"
+            ),
+            Self::MissingBaseline { chunk } => {
+                write!(formatter, "no baseline for site chunk {chunk:?}")
+            },
+            Self::BaselineLength {
+                chunk,
+                expected,
+                actual,
+            } => write!(
+                formatter,
+                "baseline for site chunk {chunk:?} has {actual} cells, expected {expected}"
+            ),
+            Self::AddressMismatch { address } => write!(
+                formatter,
+                "site content does not hash to its address {}",
+                hex(address)
+            ),
+            Self::DanglingAddress { chunk } => write!(
+                formatter,
+                "site chunk {chunk:?} names content the store does not hold"
+            ),
+            Self::UnheldContent { address } => write!(
+                formatter,
+                "site content {} is held by no chunk",
+                hex(address)
+            ),
+            Self::StoreCellTooLarge { cell } => {
+                write!(
+                    formatter,
+                    "store cell {cell:?} exceeds collider coordinates"
+                )
+            },
         }
     }
 }
 
 impl Error for VoxelChunkError {}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
 
 fn validate_extent(extent: [u32; 3]) -> Result<(), VoxelChunkError> {
     if extent.contains(&0) {

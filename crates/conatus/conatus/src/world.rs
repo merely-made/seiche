@@ -12,9 +12,11 @@ use std::{
 
 use crate::{
     BodyDesc, BodyId, BodyKind, BodyState, CharacterConfig, CharacterMove, ColliderDesc,
-    ColliderId, ColliderShape, SpatialFilter, Transform, Velocity, VoxelChange, VoxelEdit,
+    ColliderId, ColliderShape, JointDesc, JointId, JointKind, MassProperties, ShapeId,
+    SpatialFilter, Transform, Velocity, VoxelChange, VoxelEdit,
 };
 
+mod joints;
 mod queries;
 mod rapier;
 
@@ -36,6 +38,9 @@ pub enum BodyError {
         operation: &'static str,
     },
     NotVoxelCollider(ColliderId),
+    UnknownJoint(JointId),
+    InvalidJoint(&'static str),
+    UnknownShape(ShapeId),
 }
 
 impl fmt::Display for BodyError {
@@ -62,6 +67,9 @@ impl fmt::Display for BodyError {
                 id.part(),
                 id.body().raw()
             ),
+            Self::UnknownJoint(id) => write!(f, "unknown or stale joint id {}", id.raw()),
+            Self::InvalidJoint(reason) => write!(f, "invalid joint: {reason}"),
+            Self::UnknownShape(id) => write!(f, "unknown shape id {}", id.raw()),
         }
     }
 }
@@ -105,6 +113,9 @@ pub struct StepUpdate {
     pub removed: Vec<BodyId>,
     pub voxel_changes: Vec<VoxelChange>,
     pub interactions: Vec<InteractionEvent>,
+    /// Joints that went with a despawned body since the last step, in id
+    /// order. A removed joint reports through its command's effect instead.
+    pub removed_joints: Vec<JointId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,6 +190,7 @@ pub struct BodyWorld {
     pending_events: Vec<InteractionEvent>,
     /// Bodies whose colliders queries may not see yet (ruling 352).
     query_stale: BTreeSet<BodyId>,
+    joints: joints::JointTable,
 }
 
 impl Default for BodyWorld {
@@ -206,11 +218,68 @@ fn validate_body(desc: &BodyDesc) -> Result<(), BodyError> {
     if !desc.gravity_scale.is_finite() {
         return Err(BodyError::InvalidBody("gravity scale must be finite"));
     }
+    if let Some(mass) = desc.mass {
+        validate_mass(mass).map_err(BodyError::InvalidBody)?;
+    }
     for (part, collider) in desc.colliders.iter().enumerate() {
         validate_collider(collider).map_err(|reason| BodyError::InvalidCollider {
             part: part as u32,
             reason,
         })?;
+    }
+    Ok(())
+}
+
+/// Mass finite and positive; centre and tensor finite; the tensor positive
+/// semi-definite by its principal minors, each at least `-1e-6 × trace²`.
+fn validate_mass(mass: MassProperties) -> Result<(), &'static str> {
+    if !mass.mass.is_finite() || mass.mass <= 0.0 {
+        return Err("mass must be finite and positive");
+    }
+    if !finite3(mass.centre) {
+        return Err("centre of mass must be finite");
+    }
+    if !mass.inertia.iter().all(|value| value.is_finite()) {
+        return Err("inertia tensor must be finite");
+    }
+    let [xx, yy, zz, xy, xz, yz] = mass.inertia.map(f64::from);
+    let trace = xx + yy + zz;
+    let floor = -1e-6 * trace * trace;
+    let minors = [
+        xx,
+        yy,
+        zz,
+        xx * yy - xy * xy,
+        xx * zz - xz * xz,
+        yy * zz - yz * yz,
+        xx * (yy * zz - yz * yz) - xy * (xy * zz - yz * xz) + xz * (xy * yz - yy * xz),
+    ];
+    if minors.iter().any(|minor| *minor < floor) {
+        return Err("inertia tensor must be positive semi-definite");
+    }
+    Ok(())
+}
+
+fn validate_joint(joint: &JointDesc) -> Result<(), &'static str> {
+    if joint.a == joint.b {
+        return Err("a joint needs two distinct bodies");
+    }
+    validate_transform(joint.frame_a)?;
+    validate_transform(joint.frame_b)?;
+    if let JointKind::Hinge {
+        limits: Some([min, max]),
+    } = joint.kind
+    {
+        let pi = std::f32::consts::PI;
+        if !min.is_finite() || !max.is_finite() {
+            return Err("hinge limits must be finite");
+        }
+        if min > max {
+            return Err("hinge limits must not be reversed");
+        }
+        if min < -pi || max > pi {
+            return Err("hinge limits must lie within [-pi, pi]");
+        }
     }
     Ok(())
 }
@@ -288,6 +357,8 @@ fn validate_shape(shape: &ColliderShape) -> Result<(), &'static str> {
             positive(*radius, "cylinder radius")
         },
         ColliderShape::VoxelGrid { cell_size, .. } => positive3(*cell_size, "voxel cell size"),
+        // Its table entry was validated when inserted; the world checks the id.
+        ColliderShape::Shared { .. } => Ok(()),
     }
 }
 
@@ -340,6 +411,10 @@ fn squared_length(value: [f32; 3]) -> f32 {
 #[cfg(test)]
 #[path = "world/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "world/shape_tests.rs"]
+mod shape_tests;
 
 #[path = "world/bodies.rs"]
 mod bodies;

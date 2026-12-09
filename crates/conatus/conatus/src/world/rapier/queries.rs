@@ -10,7 +10,7 @@ use rapier3d::geometry::ContactManifold;
 use rapier3d::parry::bounding_volume::BoundingVolume;
 use rapier3d::parry::shape::{VoxelData, Voxels};
 
-use super::{RapierBodyBackend, array, ivector, pose, shared_shape, vector};
+use super::{RapierBodyBackend, array, ivector, pose, vector};
 use crate::world::{BodyError, ShapeContact, VoxelBox};
 use crate::{BodyId, ColliderId, ColliderShape, SpatialFilter, Transform};
 
@@ -121,7 +121,7 @@ impl RapierBodyBackend {
         prediction: f32,
         filter: SpatialFilter,
     ) -> Result<Vec<ShapeContact>, BodyError> {
-        let query = shared_shape(shape);
+        let query = self.resolve_shape(shape)?;
         let query_pose = pose(transform);
         let margin = contact_margin(prediction);
         let search = query.compute_aabb(&query_pose).loosened(margin);

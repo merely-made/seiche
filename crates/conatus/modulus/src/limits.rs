@@ -45,8 +45,9 @@ impl AtlasLimits {
     }
 
     /// The most whole atlas rows, whichever of the edge and the budget
-    /// binds first.
-    pub(crate) const fn max_rows(&self) -> u32 {
+    /// binds first: what a host divides between a terrain map and a content
+    /// map.
+    pub const fn max_rows(&self) -> u32 {
         let edge = self.max_texture_dimension_3d;
         if edge < ATLAS_SLOTS_X * BRICK_EDGE || edge < ATLAS_SLOTS_Z * BRICK_EDGE {
             return 0;
@@ -65,8 +66,9 @@ impl AtlasLimits {
         }
     }
 
-    /// The whole rows holding `bricks`, if these limits allow them.
-    pub(crate) fn rows_for(&self, bricks: usize) -> Option<u32> {
+    /// The whole rows a terrain map of `bricks` takes, its reserved air slot
+    /// included, if these limits allow them.
+    pub fn rows_for(&self, bricks: usize) -> Option<u32> {
         let spots = (bricks as u64).saturating_add(1);
         let rows = spots.div_ceil(u64::from(SLOTS_PER_ROW));
         (rows <= u64::from(self.max_rows())).then_some(rows as u32)

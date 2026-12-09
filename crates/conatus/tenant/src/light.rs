@@ -6,15 +6,42 @@
 
 //! The stack's light and environment block (wing ruling 472).
 //!
-//! The block is plain data the sim's fields produce and both the tracer and
-//! this rasteriser read, so terrain and bodies are lit by one sun and one
-//! set of point lights. Colours are linear RGB; intensities are linear
-//! multipliers, 1.0 a unit-strength light.
+//! The block is plain data the sim's fields produce and every pass reads,
+//! so terrain, bodies and hunks are lit by one sun and one set of point
+//! lights. Colours are linear RGB; intensities are linear multipliers, 1.0
+//! a unit-strength light. [`LightBlock::packed`] and [`LIGHT_BLOCK_WGSL`]
+//! are its one GPU form.
 
-use kiss3d::color::Color;
-use kiss3d::glamx::{Pose3, Vec3};
-use kiss3d::light::Light;
-use kiss3d::scene::SceneNode3d;
+use std::fmt;
+
+/// The block's WGSL struct and its shading functions, which give light
+/// before albedo. The caller prepends `const LIGHT_POINTS: u32 = N;`, `N`
+/// the `max_points` it packs with.
+pub const LIGHT_BLOCK_WGSL: &str = include_str!("light.wgsl");
+
+/// Why a block has no packed form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LightError {
+    /// [`LightBlock::is_valid`] is false, or a colour times its intensity
+    /// leaves f32's range.
+    Invalid,
+    /// More points than the packed form holds; which to carry is the
+    /// host's choice.
+    TooManyPoints { points: usize, max: usize },
+}
+
+impl fmt::Display for LightError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid => f.write_str("the light block is not valid"),
+            Self::TooManyPoints { points, max } => {
+                write!(f, "{points} point lights, the packed form holds {max}")
+            },
+        }
+    }
+}
+
+impl std::error::Error for LightError {}
 
 /// One frame's lighting.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -83,74 +110,67 @@ impl LightBlock {
         });
         sun && ambient && points
     }
+
+    /// Vec4s in [`packed`](Self::packed)'s form for `max_points` points.
+    pub const fn packed_len(max_points: usize) -> usize {
+        4 + 2 * max_points
+    }
+
+    /// The block as `4 + 2 * max_points` vec4s, std140-compatible and in
+    /// [`LIGHT_BLOCK_WGSL`]'s layout: [point count, has sun, 0, 0], [sun
+    /// direction (unit, as travelled), casts shadows], [sun colour ×
+    /// intensity, 0], [ambient colour × intensity, 0], then per point
+    /// [position, radius], [colour × intensity, casts shadows]. Flags are
+    /// 0.0 or 1.0; a missing sun and unused points are zero.
+    pub fn packed(&self, max_points: usize) -> Result<Vec<[f32; 4]>, LightError> {
+        if !self.is_valid() {
+            return Err(LightError::Invalid);
+        }
+        if self.points.len() > max_points {
+            return Err(LightError::TooManyPoints {
+                points: self.points.len(),
+                max: max_points,
+            });
+        }
+        let flag = |on: bool| if on { 1.0 } else { 0.0 };
+        let lit = |color: [f32; 3], intensity: f32, w: f32| {
+            [
+                color[0] * intensity,
+                color[1] * intensity,
+                color[2] * intensity,
+                w,
+            ]
+        };
+        let mut packed = vec![[0.0; 4]; Self::packed_len(max_points)];
+        // Counts past 2^24 are not representable; no frame carries them.
+        packed[0] = [self.points.len() as f32, flag(self.sun.is_some()), 0.0, 0.0];
+        if let Some(sun) = self.sun {
+            let [x, y, z] = unit(sun.direction);
+            packed[1] = [x, y, z, flag(sun.casts_shadows)];
+            packed[2] = lit(sun.color, sun.intensity, 0.0);
+        }
+        packed[3] = lit(self.ambient.color, self.ambient.intensity, 0.0);
+        for (i, point) in self.points.iter().enumerate() {
+            let [x, y, z] = point.position;
+            packed[4 + 2 * i] = [x, y, z, point.radius];
+            packed[5 + 2 * i] = lit(point.color, point.intensity, flag(point.casts_shadows));
+        }
+        if packed.iter().flatten().all(|v| v.is_finite()) {
+            Ok(packed)
+        } else {
+            Err(LightError::Invalid)
+        }
+    }
 }
 
-fn color(rgb: [f32; 3]) -> Color {
-    Color::new(rgb[0], rgb[1], rgb[2], 1.0)
-}
-
-/// Rebuilds `group`'s children as the block's lights.
-pub(crate) fn place(block: &LightBlock, group: &mut SceneNode3d) {
-    let children = group.data().children().to_vec();
-    for mut child in children {
-        child.remove();
-    }
-    if let Some(sun) = block.sun {
-        let light = Light::directional(Vec3::from(sun.direction).normalize())
-            .with_color(color(sun.color))
-            .with_intensity(sun.intensity)
-            .with_casts_shadows(sun.casts_shadows);
-        group.add_light(light);
-    }
-    for point in &block.points {
-        let light = Light::point(point.radius)
-            .with_color(color(point.color))
-            .with_intensity(point.intensity)
-            .with_casts_shadows(point.casts_shadows);
-        group
-            .add_light(light)
-            .set_pose(Pose3::from_translation(Vec3::from(point.position)));
-    }
-}
-
-/// The ambient term as kiss3d takes it.
-pub(crate) fn ambient(block: &LightBlock) -> (f32, Color) {
-    (block.ambient.intensity, color(block.ambient.color))
+/// `v` scaled to unit length, in f64 so no finite non-zero `v` overflows or
+/// underflows on the way.
+fn unit(v: [f32; 3]) -> [f32; 3] {
+    let v = v.map(f64::from);
+    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    v.map(|x| (x / length) as f32)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn torch() -> PointLight {
-        PointLight {
-            position: [1.0, 2.0, 3.0],
-            color: [1.0, 0.8, 0.6],
-            intensity: 4.0,
-            radius: 6.0,
-            casts_shadows: true,
-        }
-    }
-
-    #[test]
-    fn validity_rejects_what_the_shaders_cannot_use() {
-        let mut block = LightBlock {
-            points: vec![torch()],
-            ..Default::default()
-        };
-        assert!(block.is_valid());
-        block.points[0].radius = 0.0;
-        assert!(!block.is_valid(), "zero radius");
-        block.points[0] = torch();
-        block.sun = Some(Sun {
-            direction: [0.0; 3],
-            color: [1.0; 3],
-            intensity: 1.0,
-            casts_shadows: true,
-        });
-        assert!(!block.is_valid(), "zero sun direction");
-        block.sun = None;
-        block.ambient.intensity = f32::NAN;
-        assert!(!block.is_valid(), "NaN ambient");
-    }
-}
+#[path = "light_tests.rs"]
+mod tests;
