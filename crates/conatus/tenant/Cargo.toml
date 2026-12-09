@@ -5,24 +5,18 @@ edition = "2024"
 
 rust-version = "1.97.1"
 license.workspace = true
-description = "The stack's plain render data (host device, camera, light block and its GPU form), with the kiss3d lit body wrapper behind a default feature until it retires."
+description = "The stack's plain render data: host device, camera, and the light block with its GPU form."
 repository = "https://github.com/merely-made/seiche"
-keywords = ["game-engine", "rendering", "wgpu", "gltf", "lighting"]
+keywords = ["game-engine", "rendering", "wgpu", "lighting"]
 categories = ["game-engines", "rendering"]
 
 [dependencies]
-# The reshaped kiss3d (wing rulings 471, 606, 735): branch `mark-ik/tenant`
-# over upstream v0.47.0. Never named by games; this crate hides its types.
-kiss3d = { git = "https://github.com/mark-ik/kiss3d.git", branch = "mark-ik/tenant", optional = true }
 wgpu = { workspace = true }
 
-[features]
-default = ["kiss3d"]
-# The lit body wrapper (Tenant, palette bodies, FixedCamera). Leaves with
-# S5b of Seiche's hunk seams plan.
-kiss3d = ["dep:kiss3d"]
-
 [dev-dependencies]
+# The camera's draws check against glam's own camera matrices; glamx is
+# already in the graph through rapier and parry.
+glamx = "0.3"
 naga = { version = "30", features = ["wgsl-in"] }
 pollster = "0.4"
 

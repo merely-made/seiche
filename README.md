@@ -17,7 +17,7 @@ on a graph kernel, a canvas or a renderer of its own.
 | `crates/conatus/conatus` | `conatus` | Host-neutral 3D body, collision, joint, query and fixed-step runtime on Rapier 3D, and the opt-in device-resident lane on CubeCL |
 | `crates/conatus/nisus` | `nisus` | Generic revisioned voxel chunk and edit mechanics, and the site store of deviation bricks |
 | `crates/conatus/modulus` | `modulus` | The sparse-brick presentation ABI and WGSL voxel traversal, for terrain and content grids |
-| `crates/conatus/tenant` | `tenant` | Plain render data (host device, camera, light block and its GPU form); the kiss3d body wrapper behind a default feature until it retires |
+| `crates/conatus/tenant` | `tenant` | Plain render data (host device, camera, light block and its GPU form) |
 
 `crates/conatus/README.md` gives the dependency direction. Every package keeps
 the name it had in Mere. `numen` and `seiche` keep their declared dynamics
@@ -46,7 +46,8 @@ dynamics grammar plan and the physics catalog plan stay in Mere's
 ## Consumers
 
 - **Isocosm.** Eponym and Mesocosm take `conatus`, `modulus`, `nisus` and
-  `tenant`, Isometer's lens takes `conatus` and `modulus`, and the
+  `tenant` (plain data; both draw bodies through Isometer's shared body
+  pass), Isometer's lens takes `conatus` and `modulus`, and the
   parry-ground probe takes `conatus`. Each names
   `https://github.com/merely-made/seiche.git` with `branch = "main"` in place
   of `mere.git`, and its lock records the revision.

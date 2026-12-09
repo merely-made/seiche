@@ -1,7 +1,6 @@
 # Hunk seams: what Seiche lands for Isocosm's hunks
 
-**Status:** 2026-12-09: S1 to S4 and S5a built; S5b waits on the hunks
-plan's H12 (Progress). No question open (the names settled as
+**Status:** 2026-12-09: S1 to S5 built (Progress). No question open (the names settled as
 `hunk_seams D1`). Read at Seiche `552ee68` and Isocosm `d0cb05b`.
 
 **For:** the five seams Isocosm's hunks plan
@@ -679,6 +678,12 @@ None open. A question raised during the work takes the next
   for `552ee68` (`house resolved show`) with the seams' new crates added
   passes. `cargo check --workspace --all-features --all-targets` passes
   from that lock.
+- 2026-12-09, S5b: with kiss3d gone `deny.toml` loses 24 skips: 20 of
+  the 21 whose reasons name the fork (syn 2 stays, held by other
+  proc-macro crates, its reason no longer naming kiss3d), and four that
+  follow them out: `thiserror-impl` 1 with `thiserror` 1, `r-efi` 5 with
+  `getrandom` 0.3, and `bit-vec` 0.9 and `redox_syscall` 0.5.18, each now
+  the only version in the graph.
 
 ## Progress
 
@@ -695,3 +700,10 @@ None open. A question raised during the work takes the next
   `camera_tests.rs`, `light_tests.rs`). No GPU adapter in the build
   container, so the WGSL is checked by naga, not run. S5b waits on the
   hunks plan's H12.
+- 2026-12-09: S5b built after Isocosm's H12. The wrapper files, the
+  `kiss3d` feature and dependency and `DeviceNeeds::tenant` are gone;
+  `camera_tests.rs` checks against glam through `glamx` as a
+  dev-dependency (already in the graph through rapier and parry).
+  `cargo tree -i kiss3d` finds nothing, `cargo deny check bans` passes,
+  and `cargo check --workspace --all-features --all-targets` passes.
+  `deny.toml` keeps four skips (foldhash, two hashbrowns, syn).

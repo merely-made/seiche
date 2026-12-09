@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // SPDX-License-Identifier: MPL-2.0
 
-//! The plain camera arithmetic by hand, and (with the `kiss3d` feature)
-//! against glam over seeded draws.
+//! The plain camera arithmetic by hand, and against glam over seeded
+//! draws.
 
 use super::*;
 
@@ -59,10 +59,9 @@ fn a_scaled_or_projective_view_is_refused() {
     assert!(!camera.is_valid(), "planes not ordered");
 }
 
-#[cfg(feature = "kiss3d")]
 mod against_glam {
-    use kiss3d::glamx::glam::camera::rh::{proj::directx, view::look_at_mat4};
-    use kiss3d::glamx::{Mat4, Vec3, Vec4};
+    use glamx::glam::camera::rh::{proj::directx, view::look_at_mat4};
+    use glamx::{Mat4, Vec3, Vec4};
 
     use super::*;
 

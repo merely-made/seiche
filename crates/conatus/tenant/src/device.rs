@@ -18,16 +18,6 @@ pub struct DeviceNeeds {
     pub limits: Option<wgpu::Limits>,
 }
 
-impl DeviceNeeds {
-    /// The kiss3d wrapper's needs: nothing beyond wgpu's defaults. Its
-    /// clustered lights and skinning degrade at run time without compute
-    /// and storage buffers.
-    #[cfg(feature = "kiss3d")]
-    pub fn tenant() -> Self {
-        Self::default()
-    }
-}
-
 /// The host's device handles. Clones of wgpu handles share the device.
 #[derive(Clone, Debug)]
 pub struct HostDevice {

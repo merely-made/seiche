@@ -1,5 +1,5 @@
 # Seiche: the family's spatial runtime. Bodies, voxels, fields, force
-# integration and the lit tenant. Split from Mere with history (engine split
+# integration and the plain render data. Split from Mere with history (engine split
 # plan, P2, D5, D6, D12); see README.md.
 [workspace]
 resolver = "2"
@@ -10,7 +10,7 @@ members = [
     "crates/conatus/nisus",
     "crates/conatus/modulus",
     "crates/conatus/conatus",
-    # The lit body tenant over the reshaped kiss3d fork (wing rulings 471, 735).
+    # The stack's plain render data (Isocosm cases 1313, 1314).
     "crates/conatus/tenant",
 ]
 
