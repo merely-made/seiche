@@ -12,8 +12,8 @@ integrates it.
 3. `seiche_docs/` — the spatial runtime (index below), the conatus engine plan
    first.
 
-Entries below are copied from Mere's DOC_README at `4fa1686da`. The two
-documents moved here on 2026-11-07 under Mere's engine split plan, D25.
+The engine plan and alignment brief moved here from Mere on 2026-11-07
+under the engine split plan, D25.
 
 ## seiche_docs/ — the spatial runtime
 
@@ -22,7 +22,8 @@ It describes `crates/conatus/`: `numen`, `seiche`, `seiche-model`, `conatus`,
 
 ### seiche_docs/implementation_strategy/
 
-- [conatus_engine_plan](seiche_docs/implementation_strategy/2026-10-28_conatus_engine_plan.md) — **cut 2026-10-28**: the conatus spatial runtime: voxel store, body bindings, resident views, the kiss3d tenant (its tails closed 2026-12-09 with the hunk seams plan's S5b).
+- [conatus_engine_plan](seiche_docs/implementation_strategy/2026-10-28_conatus_engine_plan.md) — **in progress, 2026-12-20**: Conatus runtime, body bindings, source stamps, resident views and backend conditions. Tenant is plain data.
+- [local_spatial_work_plan](seiche_docs/implementation_strategy/2026-12-20_local_spatial_work_plan.md) — **plan, 2026-12-20**: shared spatial roots, retained contact neighbourhoods, resident plane bundles and page costs for the games.
 - [hunk_seams_plan](seiche_docs/implementation_strategy/2026-12-08_hunk_seams_plan.md) — **plan, 2026-12-08; S1 to S5 built 2026-12-09**: the five seams Isocosm's hunks plan waits on: the site store in `nisus` (T2's store half), joints, shared voxel shapes and explicit mass in `conatus`, content grids in `modulus`'s atlas, `tenant` as plain data (TN's close).
 
 ### seiche_docs/research/

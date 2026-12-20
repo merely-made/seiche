@@ -2,3 +2,10 @@
 # Never edited by hand; citations and back-links are derived locally
 # (`responsa lookup`). DOC_POLICY, "Decisions and doctrine".
 schema = 1
+
+[decisions."hunk-seams D1"]
+title = "the names (2026-12-08)"
+source = "design_docs/seiche_docs/implementation_strategy/2026-12-08_hunk_seams_plan.md"
+area = "Naming"
+summary = "The hunk seams take JointId, JointDesc, JointKind, ShapeId, ColliderShape::Shared, MassProperties, ContentMap, LIGHT_BLOCK_WGSL and LightError."
+draws_on = ["isocosm:1314", "isocosm:naming.3"]
