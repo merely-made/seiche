@@ -1,18 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The spec's wire (F98, F104): JSON and TOML round trips, the version
-//! read in `sceno::Score`'s pattern, and unknown names refused, each
-//! refusal naming its path (F113): every read goes through [`read`].
-
 use super::*;
 
-/// A spec using every part of the type: a schedule whose stages hold a
-/// mix and a grouping, raw terms with parameters and overrides, channels,
-/// a target and bars.
 pub(crate) fn rich() -> DynamicsSpec {
     let mut overrides = BTreeMap::new();
     overrides.insert("exclusion".to_string(), 2.5);
@@ -111,13 +98,11 @@ pub(crate) fn rich() -> DynamicsSpec {
     spec
 }
 
-/// JSON text, read as a scene's facet reads it: through a value.
 fn from_json(text: &str) -> Result<DynamicsSpec, SpecReadError> {
     let value: serde_json::Value = serde_json::from_str(text).expect("JSON text");
     read(&value)
 }
 
-/// TOML text, read as a recipe.
 fn from_toml(text: &str) -> Result<DynamicsSpec, SpecReadError> {
     let value: toml::Value = toml::from_str(text).expect("TOML text");
     read(value)
@@ -136,7 +121,6 @@ fn json_round_trips_byte_for_byte_and_writes_no_derived_field() {
             "{derived} is derived, never written"
         );
     }
-    // A reader that tracks no path reads the same spec.
     let plain: DynamicsSpec = serde_json::from_str(&json).unwrap();
     assert_eq!(plain, spec);
 }
@@ -224,11 +208,8 @@ fn a_newer_spec_is_refused_for_its_version_and_an_older_one_stamped() {
         err.to_string(),
         "at version: dynamics spec version 2 is newer than this reader's 1"
     );
-    // Read for its version first: a newer spec holding names this reader
-    // does not know is refused for its version, not for the names.
     value["anneal_schedule"] = serde_json::json!({ "cooling": 0.99 });
     assert_eq!(read(&value).unwrap_err().path, "version");
-    // A reader that tracks no path refuses it too, by the type's own check.
     value.as_object_mut().unwrap().remove("anneal_schedule");
     let plain = serde_json::from_value::<DynamicsSpec>(value.clone()).unwrap_err();
     assert!(
@@ -242,7 +223,6 @@ fn a_newer_spec_is_refused_for_its_version_and_an_older_one_stamped() {
     assert_eq!(older.version, DYNAMICS_SPEC_VERSION, "stamped on read");
 }
 
-/// F113: every serde refusal names its path, as derive's do.
 #[test]
 fn unknown_names_are_refused_where_they_sit() {
     let base = serde_json::to_value(rich()).unwrap();
@@ -254,7 +234,6 @@ fn unknown_names_are_refused_where_they_sit() {
         assert!(err.message.contains(needle), "{needle}: {err}");
         assert!(err.path.starts_with(path), "{path}: {err}");
     };
-    // The positive control: the unedited spec reads.
     assert!(read(&base).is_ok());
     refused(
         &|v| v["extra"] = serde_json::json!(1),
@@ -278,7 +257,6 @@ fn unknown_names_are_refused_where_they_sit() {
         "unknown field `resolutoin`",
         "root.stages[2].node.term.density",
     );
-    // An unknown raw kind.
     refused(
         &|v| {
             let term = v["root"]["stages"][2]["node"]["term"]["density"].take();
@@ -292,7 +270,6 @@ fn unknown_names_are_refused_where_they_sit() {
         "unknown variant `sequence`",
         "root.node",
     );
-    // An unknown role, at the target and at a stage's capture.
     refused(
         &|v| v["target"]["default_role"] = serde_json::json!("tethered"),
         "unknown variant `tethered`",
@@ -318,7 +295,6 @@ fn unknown_names_are_refused_where_they_sit() {
         "unknown variant `anneal`",
         "realization",
     );
-    // TOML names the same places.
     let mut value = base.clone();
     value["root"]["stages"][1]["node"]["outer"]["colour"] = serde_json::json!("red");
     let text = toml::to_string(&value).unwrap();

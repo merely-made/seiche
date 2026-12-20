@@ -14,8 +14,6 @@ categories = ["game-engines", "rendering"]
 wgpu = { workspace = true }
 
 [dev-dependencies]
-# The camera's draws check against glam's own camera matrices; glamx is
-# already in the graph through rapier and parry.
 glamx = "0.3"
 naga = { version = "30", features = ["wgsl-in"] }
 pollster = "0.4"

@@ -1,20 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The physics channels, kept between builds.
-//!
-//! The inline canvas keeps each physics channel (PageRank, the colouring, the
-//! depths, ...) once per view key in its channel registry, so changing the law
-//! over an unchanged graph recomputes none of them. A backend that builds from
-//! a descriptor sees the nodes and edges and nothing of the host's registry;
-//! this is its registry: one slot, for the latest revision a descriptor
-//! named, holding each channel the builds asked for. A revision names the
-//! lists, and the slot also compares them, so a host that reuses a token for
-//! other lists gets a recomputation and never a stale channel.
-
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use super::{Channels, algo};
@@ -22,7 +5,6 @@ use crate::NodeKey;
 
 type Groups = Vec<(NodeKey, u32)>;
 
-/// How many times each channel was computed (not read) in a cache.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ChannelRuns {
     pub mass_degree: u64,
@@ -38,7 +20,6 @@ pub struct ChannelRuns {
 }
 
 impl ChannelRuns {
-    /// The total over every channel.
     pub fn total(&self) -> u64 {
         self.mass_degree
             + self.pagerank
@@ -70,7 +51,6 @@ struct Slot {
     spanning: Option<Vec<(NodeKey, NodeKey)>>,
 }
 
-/// The latest revision's channels. See the module doc.
 #[derive(Default)]
 pub struct ChannelCache {
     slot: Option<Slot>,
@@ -78,19 +58,15 @@ pub struct ChannelCache {
 }
 
 impl ChannelCache {
-    /// An empty cache, shared by the builds of one backend.
     pub fn shared() -> Rc<RefCell<Self>> {
         Rc::default()
     }
 
-    /// How many times each channel has been computed.
     pub fn runs(&self) -> ChannelRuns {
         self.runs
     }
 }
 
-/// The slot for these lists at `revision`, replacing the held one when the
-/// revision or the lists differ.
 fn slot_for<'a>(
     held: &'a mut Option<Slot>,
     revision: u64,
@@ -111,7 +87,6 @@ fn slot_for<'a>(
     held.as_mut().expect("the slot was just set")
 }
 
-/// A [`Channels`] reading one revision of a shared [`ChannelCache`].
 pub(super) struct Cached {
     revision: u64,
     cache: Rc<RefCell<ChannelCache>>,

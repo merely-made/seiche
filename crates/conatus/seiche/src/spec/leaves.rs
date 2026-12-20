@@ -1,13 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
-/// One leaf's derived fields from its built forces, with its overrides
-/// checked against its term names.
 pub(super) fn leaf(
     path: &str,
     kind: LeafKind,
@@ -69,9 +61,6 @@ pub(super) fn reserved(rung: &Option<String>, path: &str) -> Result<(), SpecErro
     }
 }
 
-/// A number the spec gives is finite, and a weight, an override, a pull or
-/// a damping is not negative: a negative one would otherwise be clamped,
-/// silently.
 pub(super) fn check_number(value: Option<f64>, path: &str, field: &str) -> Result<(), SpecError> {
     match value {
         Some(x) if !x.is_finite() || x < 0.0 => Err(invalid(

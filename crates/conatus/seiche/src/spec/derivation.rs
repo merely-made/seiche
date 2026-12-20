@@ -1,13 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl Node {
-    /// A law or overlay preset at weight 1, nothing else set.
     pub fn preset(id: impl Into<String>) -> Node {
         Node::Preset {
             id: id.into(),
@@ -18,7 +11,6 @@ impl Node {
         }
     }
 
-    /// A raw term at weight 1, nothing else set.
     pub fn raw(term: RawTerm) -> Node {
         Node::Raw {
             term,
@@ -29,7 +21,6 @@ impl Node {
         }
     }
 
-    /// The node's weight, a multiplier (F96).
     pub fn weight(&self) -> f64 {
         match self {
             Node::Preset { weight, .. }
@@ -40,7 +31,6 @@ impl Node {
         }
     }
 
-    /// The overlays the node carries (F109).
     pub fn overlays(&self) -> &[Node] {
         match self {
             Node::Preset { overlays, .. }
@@ -51,7 +41,6 @@ impl Node {
         }
     }
 
-    /// The overlays, to add to.
     pub fn overlays_mut(&mut self) -> &mut Vec<Node> {
         match self {
             Node::Preset { overlays, .. }
@@ -62,7 +51,6 @@ impl Node {
         }
     }
 
-    /// This node's children, with the path step to each.
     pub(super) fn children(&self) -> Vec<(String, &Node)> {
         let mut out: Vec<(String, &Node)> = match self {
             Node::Preset { .. } | Node::Raw { .. } => Vec::new(),
@@ -89,9 +77,7 @@ impl Node {
         out
     }
 
-    /// Nodes on the longest path from here to a leaf.
     pub fn depth(&self) -> usize {
-        // Iterative, so a hostile tree cannot exhaust the stack here.
         let mut deepest = 0;
         let mut stack = vec![(self, 1usize)];
         while let Some((node, depth)) = stack.pop() {
@@ -101,8 +87,6 @@ impl Node {
         deepest
     }
 
-    /// Pass one: build each leaf, refuse what cannot be built or named, and
-    /// record the derived fields.
     pub(super) fn declare(
         &self,
         path: &str,
@@ -158,8 +142,6 @@ impl Node {
         Ok(())
     }
 
-    /// Pass two, in pre-order: currency first (F108), then whether the canvas
-    /// runs the shape today (R1–R4).
     pub(super) fn admit(
         &self,
         path: &str,
@@ -216,8 +198,6 @@ impl Node {
         Ok(())
     }
 
-    /// Why this node refuses `overlay`, if it does: the catalog's word for a
-    /// pair of presets, else currency, term by term.
     pub(super) fn admission(
         &self,
         currency: Currency,
@@ -239,9 +219,6 @@ impl Node {
             .refusal()
     }
 
-    /// Whether the canvas runs this node where it sits (the G4a checkpoint's
-    /// R1–R4): a law preset with overlays; a mix of law presets; a grouping
-    /// of law presets; a schedule of those at the root.
     pub(super) fn runnable(&self, path: &str, context: Context) -> Result<(), SpecError> {
         let refuse = |reason| {
             Err(SpecError::Unrunnable {

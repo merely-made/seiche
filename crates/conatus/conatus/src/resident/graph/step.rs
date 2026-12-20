@@ -1,21 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! One layout step: clear settle, bin, exclusion, weighted springs, then
-//! integration with pins applied.
-
 use cubecl::prelude::*;
 
 use super::{CELL_SLACK, ResidentGraph, groups, kernels};
 use crate::resident::{binning, kernels as law};
 
 impl ResidentGraph {
-    /// Queue the force dispatches without integrating: settle cleared, cells
-    /// binned, exclusion, springs. [`Self::step`] is this plus integration;
-    /// a receipt reads [`Self::read_forces`] after it.
     pub fn compute_forces(&mut self) {
         let n = self.used;
         if n == 0 {
@@ -113,9 +101,6 @@ impl ResidentGraph {
         }
     }
 
-    /// One layout step: forces, then integration with pins applied. Positions
-    /// update in place and the revision advances. Queues only; see the module
-    /// docs for the flush contract.
     pub fn step(&mut self) {
         let n = self.used;
         if n == 0 {

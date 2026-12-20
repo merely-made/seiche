@@ -1,7 +1,9 @@
 # Licenses in this repository
 
-**This repository: MPL-2.0.** Every file Mark wrote carries Exhibit A and the
-SPDX tag `MPL-2.0`, per the license posture brief of 2026-08-22 (in Mere's
+[Source notices by file](SOURCE-NOTICES.md)
+
+**This repository: MPL-2.0.** For the licensing policy, see the
+license posture brief of 2026-08-22 (in Mere's
 `design_docs/2026-08-22_license_posture_brief.md`). The full text is in
 [`LICENSE`](LICENSE).
 

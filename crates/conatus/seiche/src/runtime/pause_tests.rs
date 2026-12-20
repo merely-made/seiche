@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use numen::{CouplingResponse, FieldDefinition, FieldExtent, ScalarField, VectorField};
 
@@ -153,8 +147,6 @@ fn halt_no_tick_resume_matches_uninterrupted_seeded_law_and_animated_field() {
     );
     assert!(!split.field_clock().paused);
 
-    // A one-tick-short control witnesses that the equality above detects a
-    // lost or extra body tick instead of merely comparing a stationary state.
     let (mut short, mut short_view, _) = seeded_field_physics();
     let short_ticks = advance_and_record(&mut short, &mut short_view, nodes, TOTAL - 1);
     let short_final = short_ticks.last().expect("TOTAL is positive");
@@ -194,8 +186,6 @@ fn halt_stops_perpetual_inline_motion_until_settle() {
 fn stale_actor_snapshots_cannot_undo_reseed_or_halt() {
     use std::sync::{Arc, mpsc};
 
-    // A controlled producer gives the host delayed layouts deterministically,
-    // including an old epoch with a larger ordinary snapshot generation.
     let (handle, _) = spawn(
         Arc::new(|| {}),
         |commands, _out: Emitter<PhysicsUpdate>| {
@@ -311,7 +301,6 @@ fn actor_acknowledges_seed_and_halt_without_a_tick() {
     });
     let node = NodeKey::new(0);
     let restored = Point2D::new(10.0, 20.0);
-    // The public Seed command remains usable without a host-specific wrapper.
     handle.command(PhysicsCommand::Seed(vec![(node, restored)]));
     handle.command(PhysicsCommand::Halt);
     handle.command(PhysicsCommand::Barrier(9));

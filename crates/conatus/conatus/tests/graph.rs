@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The resident graph's receipts: the hashed grid computes
-//! `seiche::NodeExclusion`'s law at any extent, weighted springs match a host
-//! loop of the same law, pins hold, slots are generational, growth keeps live
-//! state, and the bounded reads return exactly what they name.
-//!
-//! Needs a real adapter, so each test skips where there is none.
-
 #![cfg(feature = "resident")]
 
 use std::time::Instant;
@@ -65,7 +52,6 @@ fn exclusion_only() -> GraphParams {
     GraphParams::default()
 }
 
-/// Springs and centering off, so the exclusion is the whole force.
 fn law() -> ExclusionParams {
     let d = NodeExclusion::default();
     ExclusionParams {
@@ -87,9 +73,6 @@ impl Lcg {
     }
 }
 
-/// A scatter at a settled layout's density, every twentieth body given a twin
-/// a few units away (the `min_distance` floor) and every fiftieth a coincident
-/// one (a zero displacement).
 fn scatter(n: usize, spacing: f32) -> Vec<[f32; 4]> {
     let mut rng = Lcg(0x2026_1125);
     let extent = (n as f32).sqrt() * spacing * 0.5;
@@ -122,7 +105,6 @@ fn reference(positions: &[[f32; 4]], p: ExclusionParams) -> (Vec<f32>, Vec<f32>)
     .expect("equal lengths")
 }
 
-/// Per-body relative error of `gpu` against the CPU law: (mean, worst).
 fn agreement(gpu: &[[f32; 4]], fx: &[f32], fy: &[f32]) -> (f64, f64) {
     let (mut worst, mut mean) = (0.0f64, 0.0f64);
     for (i, force) in gpu.iter().enumerate() {
@@ -169,8 +151,6 @@ fn the_hashed_grid_computes_node_exclusions_law_at_1k_10k_and_50k() {
 fn a_sparse_layout_of_huge_extent_is_still_exact() {
     let mut graph = graph_or_skip!(2_048, exclusion_params());
     let mut rng = Lcg(0x5eed);
-    // A wide sparse field, three dense knots far from it, and two outliers
-    // at a hundred million units.
     let mut positions: Vec<[f32; 4]> = (0..1_500)
         .map(|_| [rng.next() * 5.0e6, rng.next() * 5.0e6, 0.0, 0.0])
         .collect();
@@ -238,7 +218,6 @@ fn weighted_springs_match_a_host_loop_of_the_same_law() {
         let error = (0..3).map(|k| (g[k] - c[k]).powi(2)).sum::<f32>().sqrt();
         assert!(error / magnitude < 1e-3, "body {i}: gpu {g:?} cpu {c:?}");
     }
-    // One stale endpoint refuses the whole call and leaves the set as it was.
     graph.remove(slots[0]).expect("remove");
     let refused = graph.set_springs(42, &[(slots[1], slots[2], 1.0), (slots[0], slots[3], 1.0)]);
     assert_eq!(
@@ -272,7 +251,6 @@ fn a_pinned_node_holds_its_target_while_neighbours_move() {
     assert!(graph.read_flags().expect("flags")[0] & SLOT_PINNED != 0);
     assert_ne!(after[1], before[1], "the neighbour did not move");
     assert_ne!(after[2], before[2]);
-    // Re-targeting is one write; unpinning releases it to the forces.
     graph.pin(slots[0], [-5.0, 0.0, 0.0]).expect("retarget");
     graph.step();
     assert_eq!(
@@ -307,7 +285,6 @@ fn removed_slots_are_reused_with_a_new_generation_and_stale_writes_are_refused()
     graph.compute_forces();
     let alone = graph.read_forces().expect("forces");
     assert_eq!(alone[1], [0.0; 4], "a dead slot felt a force");
-    // The only body left within the cutoff of slot 0 is far above it.
     let (fx, fy) = reference(&[[0.0, 0.0, 0.0, 0.0], [0.0, 400.0, 0.0, 0.0]], law());
     assert!((alone[0][0] - fx[0]).abs() < 1e-3 && (alone[0][1] - fy[0]).abs() < 1e-3);
     assert_eq!(graph.read_flags().expect("flags")[1], 0);
@@ -332,7 +309,6 @@ fn removed_slots_are_reused_with_a_new_generation_and_stale_writes_are_refused()
     graph.compute_forces();
     assert_eq!(graph.read_forces().expect("forces")[0][0], both[0][0]);
 
-    // A spring set from before the removal does not follow the new occupant.
     graph
         .set_springs(1, &[(slots[0], again, 1.0)])
         .expect("springs");
@@ -371,7 +347,6 @@ fn growth_changes_the_epoch_and_keeps_live_state() {
         graph.read_positions().expect("p"),
         graph.read_velocities().expect("v"),
     );
-    // The removed slot's index was reused first; compare every other old slot.
     for (i, slot) in slots.iter().enumerate() {
         if i != 3 {
             assert_eq!(grown_p[slot.index as usize], positions[i], "position {i}");
@@ -379,7 +354,6 @@ fn growth_changes_the_epoch_and_keeps_live_state() {
         }
     }
     assert_eq!(more.len(), capacity);
-    // The pin and the generations survived the move.
     let flags = graph.read_flags().expect("flags");
     assert!(flags[2] & SLOT_PINNED != 0);
     graph.step();
@@ -402,7 +376,6 @@ fn pick_and_read_slots_return_exactly_what_they_name() {
         Some(slots[3])
     );
     assert_eq!(graph.pick([350.0, -50.0, 0.0], 10.0).expect("pick"), None);
-    // Of two inside the radius, the nearer wins.
     assert_eq!(
         graph.pick([440.0, -200.0, 0.0], 100.0).expect("pick"),
         Some(slots[4])
@@ -423,7 +396,6 @@ fn pick_and_read_slots_return_exactly_what_they_name() {
             .expect("read")
             .is_empty()
     );
-    // A removed slot is never picked, and the next pick sees the survivor.
     graph.remove(slots[3]).expect("remove");
     assert_eq!(graph.pick([302.0, -148.0, 0.0], 10.0).expect("pick"), None);
     let reused = graph.insert([302.0, -148.0, 0.0, 0.0]).expect("insert");
@@ -451,7 +423,6 @@ fn the_flags_lease_and_the_positions_lease_share_a_contract() {
     graph.flush().expect("flush");
 }
 
-/// Step cost and steady-state traffic. Opt in: `-- --ignored --nocapture`.
 #[test]
 #[ignore = "cost probe"]
 fn step_cost_and_traffic() {

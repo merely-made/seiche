@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The exclusion lane's receipts (physics catalog plan, P5a): both passes,
-//! every pair and the cell list, compute `seiche::NodeExclusion`'s law; the
-//! binning's scan is exact; a sign-flipped kernel is caught by the overlap
-//! check on either pass; and the cost per call at the plan's sizes.
-//!
-//! The anchor is `seiche::node_exclusion_reference`, the naive host loop of
-//! the same law. Needs a real adapter, so each test skips where there is none.
-
 #![cfg(feature = "resident")]
 
 use std::sync::{Arc, Mutex};
@@ -55,9 +41,6 @@ fn client() -> Option<ResidentClient> {
     }))
 }
 
-/// A seeded scatter at a settled layout's density (about one body per
-/// `spacing`² of plane), so `cutoff` prunes real pairs; every twentieth body
-/// gets a twin a few units away, so the `min_distance` floor is exercised.
 fn scatter(n: usize, spacing: f32) -> Vec<[f32; 4]> {
     let mut state = 0x2026_1002u64;
     let mut next = move || {
@@ -102,7 +85,6 @@ fn reference(positions: &[[f32; 4]], params: ExclusionParams) -> (Vec<f32>, Vec<
     .expect("equal lengths")
 }
 
-/// Per-body relative error of `gpu` against the CPU law: (mean, worst).
 fn agreement(gpu: &[[f32; 4]], fx: &[f32], fy: &[f32]) -> (f64, f64) {
     let mut worst = 0.0f64;
     let mut mean = 0.0f64;
@@ -129,8 +111,6 @@ fn both_passes_compute_node_exclusions_law_at_1k_10k_and_50k() {
     for n in [1_000usize, 10_000, 50_000] {
         let positions = scatter(n, 140.0);
         let (fx, fy) = reference(&positions, params);
-        // The cutoff must actually prune here, or this test says nothing
-        // about it.
         let cut2 = params.cutoff * params.cutoff;
         let beyond_cutoff_pairs = (1..positions.len().min(200))
             .filter(|&j| {
@@ -174,8 +154,6 @@ fn the_binning_scan_is_exact_across_its_levels() {
         return;
     };
     let compute = client.compute_client();
-    // One block, a block edge either side, two levels, and three levels
-    // (256 * 256 = 65,536 is where a third level appears).
     for len in [1usize, 255, 256, 257, 4_097, 70_001] {
         let data: Vec<u32> = (0..len as u32)
             .map(|i| i.wrapping_mul(2_654_435_761) % 7)
@@ -200,8 +178,6 @@ fn a_sparse_layout_stays_on_every_pair() {
     };
     let mut lane = Exclusion::new(&client);
     lane.set_cell_threshold(0);
-    // Four bodies a million units apart: a cutoff-wide grid would hold about
-    // a million cells for four bodies.
     let positions = vec![
         [0.0, 0.0, 0.0, 0.0],
         [1.0e6, 0.0, 0.0, 0.0],
@@ -216,9 +192,6 @@ fn a_sparse_layout_stays_on_every_pair() {
     assert!(worst < 1e-3, "sparse fallback disagrees: {worst:.2e}");
 }
 
-/// A [`RepulsionSolver`] over the lane, blocking (the synchronous seam the
-/// tests keep). `sign` multiplies the law's strength: -1 is the
-/// sign-flipped kernel of the positive control.
 fn solver(lane: Arc<Mutex<Exclusion>>, sign: f32) -> RepulsionSolver {
     Arc::new(move |xs: &[f32], ys: &[f32], request: RepulsionRequest| {
         let positions: Vec<[f32; 4]> = xs.iter().zip(ys).map(|(&x, &y)| [x, y, 0.0, 0.0]).collect();
@@ -243,11 +216,6 @@ fn solver(lane: Arc<Mutex<Exclusion>>, sign: f32) -> RepulsionSolver {
     })
 }
 
-/// `n` unlinked bodies under exclusion and the boundary pull (the springs need
-/// no device), seeded in a loose spiral and settled through the given solver
-/// (or the CPU law when `None`). Returns the overlapping pairs (closer than two
-/// node radii, `Canvas::layout_stats`'s definition) and the spread. With no
-/// edges nothing can tangle or buckle, so a settled CPU run has no overlaps.
 fn settle(n: usize, solver: Option<RepulsionSolver>, ticks: usize) -> (usize, f32) {
     let mut sim = Simulation::new();
     sim.add_force(NodeExclusion::default());
@@ -337,9 +305,6 @@ fn a_sign_flipped_kernel_fails_the_overlap_check() {
     }
 }
 
-/// Cost per call on the device (upload, dispatch, readback), every pair
-/// against the cell list, beside the CPU law.
-/// `cargo test -p conatus --features resident --release --test exclusion -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn exclusion_cost_per_call() {
@@ -381,11 +346,6 @@ fn exclusion_cost_per_call() {
     }
 }
 
-/// Submit-to-ready time for a caller that sleeps 1 ms between looks, as a
-/// frame loop does, with a 16 ms gap between submissions. Before
-/// `ResidentClient::poll_device` this took 14 ms at the median; with it,
-/// the answer is there on the second look.
-/// `cargo test -p conatus --features resident --release --test exclusion -- --ignored readback_latency --nocapture`
 #[test]
 #[ignore]
 fn readback_latency_with_a_sleeping_caller() {
@@ -419,10 +379,6 @@ fn readback_latency_with_a_sleeping_caller() {
     }
 }
 
-/// A reader dropped mid-flight (a law switch, a closed canvas) must not leave
-/// a mapped staging buffer for the next submit to trip on. Before readbacks
-/// were adopted by the client, the per-tick bench failed wgpu validation
-/// ("Buffer ... is still mapped" in `Queue::submit`) on exactly this.
 #[test]
 fn a_dropped_reader_leaves_no_mapped_buffer_behind() {
     let Some(client) = client() else {

@@ -1,23 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Counted, ordered topology without relation taxonomy or a new force law.
-//!
-//! Only adjacent equal ordered pairs share a run. Merging distant occurrences
-//! or multiplying a force by its count would change floating-point addition
-//! order; reversing endpoints would also change directed laws. Expanded reads
-//! therefore reproduce every original row, in order.
-
 use std::iter::FusedIterator;
 use std::num::NonZeroUsize;
 
 use crate::NodeKey;
 
-/// Consecutive occurrences of one ordered displayed endpoint pair.
-/// This is a storage run, not a canonical relationship or a force attribution.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EdgeRun {
@@ -39,11 +24,6 @@ impl EdgeRun {
     }
 }
 
-/// A compact topology input shared by simulation, actor and layout view.
-///
-/// Counts mean repeated source rows, each with the existing unit contribution.
-/// They are not arbitrary weights. No pair sorting or global deduplication is
-/// performed. Hosts retain ownership of relation identity and visibility.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EdgeTopology {
@@ -52,8 +32,6 @@ pub struct EdgeTopology {
 }
 
 impl EdgeTopology {
-    /// Construct directly from counted runs, coalescing adjacent equal pairs.
-    /// Panics if the logical row count cannot be represented by `usize`.
     pub fn from_runs(runs: impl IntoIterator<Item = EdgeRun>) -> Self {
         let mut topology = Self::default();
         for run in runs {
@@ -72,7 +50,6 @@ impl EdgeTopology {
         topology
     }
 
-    /// Effective source-row count, including all multiplicity and self rows.
     pub fn len(&self) -> usize {
         self.len
     }
@@ -81,7 +58,6 @@ impl EdgeTopology {
         self.len == 0
     }
 
-    /// Stored ordered-run count; this is not the number of unique links.
     pub fn run_count(&self) -> usize {
         self.runs.len()
     }
@@ -90,7 +66,6 @@ impl EdgeTopology {
         &self.runs
     }
 
-    /// Visit every logical row in its original order, without allocating.
     pub fn iter(&self) -> EdgeIter<'_> {
         EdgeIter {
             runs: self.runs.iter(),
@@ -118,7 +93,6 @@ impl<'a> IntoIterator for &'a EdgeTopology {
     }
 }
 
-/// Allocation-free expanded reading of an [`EdgeTopology`].
 #[derive(Clone, Debug)]
 pub struct EdgeIter<'a> {
     runs: std::slice::Iter<'a, EdgeRun>,

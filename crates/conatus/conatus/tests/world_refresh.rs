@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! `BodyWorld::refresh_queries` (ruling 352). Each case runs beside the same
-//! case without the refresh, its control.
-
 use conatus::{
     BodyDesc, BodyId, BodyState, BodyWorld, ColliderDesc, ColliderId, ColliderShape, SpatialFilter,
     Transform, VoxelEdit,

@@ -1,12 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
-/// [`sweep`] at the given dampings.
 pub(in super::super) fn sweep_at(label: &str, recipe: &Recipe, dampings: &[f32]) {
     for fixture in [Fixture::p2(), Fixture::generated()] {
         for &damping in dampings {
@@ -68,7 +61,6 @@ pub(in super::super) fn sweep_at(label: &str, recipe: &Recipe, dampings: &[f32])
     }
 }
 
-/// The candidates over the seed sweep.
 #[test]
 #[ignore = "diagnostic: prints the candidates over five seeds and both dampings"]
 fn diag_orbit_sweep() {
@@ -120,8 +112,6 @@ fn diag_orbit_sweep() {
     }
 }
 
-/// The P2 seeds in full for the tangential candidates: where the kinetic
-/// energy dips, what the motion is doing.
 #[test]
 #[ignore = "diagnostic: prints P2's per-seed readings for the tangential candidates"]
 fn diag_orbit_p2_detail() {
@@ -147,7 +137,6 @@ fn diag_orbit_p2_detail() {
     }
 }
 
-/// The refinements over the seed sweep, with each seed's worst character.
 #[test]
 #[ignore = "diagnostic: prints the refinements over five seeds and both dampings"]
 fn diag_orbit_sweep_refined() {

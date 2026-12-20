@@ -1,20 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A weighted force: another force's push, scaled.
-//!
-//! The weighted sum (dynamics grammar plan, G3; "Weighted multi-law lists"):
-//! a law in a mix contributes its forces times its weight, so a mix of two
-//! laws at weights 1 and 0 is the first law and at 0.5 each is half of both.
-//! Only the wrapped force's own share is scaled; what earlier forces added to
-//! a body this tick is left as it was. A weight of 0 leaves the force out,
-//! its state unadvanced, since a law's state (a phase, a clock) cannot be
-//! scaled. A weight scales force, so a force that writes state is refused
-//! ([`crate::compose::UNWEIGHTED`]).
-
 #[cfg(feature = "engine")]
 use rapier2d::prelude::*;
 #[cfg(not(feature = "engine"))]
@@ -30,7 +13,6 @@ pub struct Weighted {
 }
 
 impl Weighted {
-    /// `inner`'s forces times `factor`; refused for a force that writes state.
     pub fn new(inner: Box<dyn Force>, factor: f32) -> Result<Self, &'static str> {
         if compose::law_currency(&inner.terms()) != Currency::Force {
             return Err(compose::UNWEIGHTED);

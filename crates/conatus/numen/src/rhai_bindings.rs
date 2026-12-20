@@ -1,51 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Rhai composition surface for the numen field algebra.
-//!
-//! Hosts call [`build_from_script`] with a Rhai script; the script's final
-//! expression must be a [`FieldProjection`]. The script body composes
-//! scalar/vector fields, attaches them to the projection's registry, and
-//! declares coupling and edge-path rules.
-//!
-//! ## Surface
-//!
-//! Constructors:
-//! - `new_projection()` → `FieldProjection`
-//! - `scalar_const(c)`, `scalar_x()`, `scalar_y()`, `scalar_time()` → `ScalarField`
-//! - `gaussian(cx, cy, sigma)`, `linear(nx, ny, offset)` → `ScalarField`
-//! - `negate(scalar)`, `scale_by(scalar, k)`, `add(a, b)`, `mul(a, b)` → `ScalarField`
-//! - `vector_const(x, y)`, `vector_coord()`, `gradient(scalar)` → `VectorField`
-//! - `perp(vector)` → `VectorField`
-//!
-//! Methods on `FieldProjection`:
-//! - `p.add_scalar(name, field)` → field id
-//! - `p.add_vector(name, field)` → field id
-//! - `p.set_z_field(id)`
-//! - `p.couple_attract(kind, id, strength)`
-//! - `p.couple_repel(kind, id, strength)`
-//! - `p.couple_align(kind, id, strength)`
-//! - `p.couple_advect(kind, id, strength)`
-//! - `p.couple_wall(kind, id, strength)`
-//! - `p.couple_open(kind, id, iri, strength)` — an open-tail (non-force) response
-//!   by IRI, e.g. a `visual/*` coupling the paint layer consumes
-//! - `p.edge_path_field_line(edge_kind, field_id, max_steps, step_size)`
-//! - `p.edge_path_straight(edge_kind)`
-//!
-//! ## Example
-//!
-//! ```rhai
-//! let p = new_projection();
-//! let focus = p.add_scalar("focus", gaussian(0.0, 0.0, 200.0));
-//! p.set_z_field(focus);
-//! p.couple_attract("paper", focus, 1.0);
-//! p.edge_path_field_line("cites", focus, 32, 4.0);
-//! p
-//! ```
-
 use rhai::{Engine, ImmutableString};
 use uuid::Uuid;
 
@@ -56,10 +8,6 @@ use crate::edge_path::{EdgePath, EdgePathRule};
 use crate::projection::FieldProjection;
 use crate::registry::FieldId;
 
-// Scripts address fields by an `i64` handle. Registry ids are UUID-backed but
-// minted from a small `u64` counter (`Uuid::from_u128`), so the handle is just
-// that counter: round-trip through the UUID's low bits, lossless for any
-// registry-minted id.
 fn id_to_handle(id: FieldId) -> i64 {
     id.as_uuid().as_u128() as i64
 }
@@ -67,18 +15,11 @@ fn handle_to_id(handle: i64) -> FieldId {
     FieldId::from_uuid(Uuid::from_u128(handle as u128))
 }
 
-/// Reasons a Rhai script could not be evaluated into a `FieldProjection`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum BuildError {
-    /// The Rhai engine returned a parse or runtime error.
     EvalError(String),
 }
 
-/// Build a Rhai engine pre-loaded with the field-algebra surface.
-///
-/// Hosts that want to extend the surface (e.g. add app-specific selectors)
-/// can call this and then register additional functions before evaluating
-/// scripts.
 pub fn build_engine() -> Engine {
     let mut engine = Engine::new();
 
@@ -95,15 +36,12 @@ pub fn build_engine() -> Engine {
     engine
 }
 
-/// Evaluate a script and return its final `FieldProjection` value.
 pub fn build_from_script(script: &str) -> Result<FieldProjection, BuildError> {
     let engine = build_engine();
     engine
         .eval::<FieldProjection>(script)
         .map_err(|e| BuildError::EvalError(e.to_string()))
 }
-
-// ── Registration ────────────────────────────────────────────────────────────
 
 fn register_constructors(engine: &mut Engine) {
     engine.register_fn("new_projection", FieldProjection::new);
@@ -170,10 +108,6 @@ fn register_coupling_methods(engine: &mut Engine) {
         strength: f64,
         response: CouplingResponse,
     ) {
-        // Mint a projection-local coupling id from the current count (the kernel
-        // `Coupling` carries a stable `CouplingId`; rhai-authored rules get a
-        // deterministic, WASM-safe one). Persisted/Graph-sourced couplings carry
-        // their canonical id instead.
         let id = CouplingId::from_uuid(Uuid::from_u128(p.couplings.len() as u128));
         p.add_coupling(Coupling::new(
             id,
@@ -238,9 +172,6 @@ fn register_coupling_methods(engine: &mut Engine) {
             );
         },
     );
-    // Open-tail responses: any non-force family (visual / navigational / …),
-    // addressed by IRI under `COUPLING_VOCAB`. `CouplingResponse::open` canonicalizes
-    // a recognized core IRI back to its typed variant and wraps the rest as `Open`.
     engine.register_fn(
         "couple_open",
         |p: &mut FieldProjection,
@@ -501,8 +432,4 @@ mod tests {
         );
     }
 
-    // The full author → commit → graph path (`authored_open_coupling_commits_
-    // to_the_graph`) left with `commit_to_graph`: the graph write is a mere-side
-    // concern now. The authoring half (script → projection) stays covered by the
-    // tests above; committing a projection to a graph is tested host-side.
 }

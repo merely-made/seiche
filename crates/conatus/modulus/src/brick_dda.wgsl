@@ -1,14 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-// Product-neutral fragment-compatible voxel traversal. Pointer zero is air;
-// nonzero values identify one dense 8-cubed material slot in the atlas.
-// `pointer_base` is the grid's texel origin in its pointer texture, zero for
-// a terrain map; the slot arithmetic reads `atlas_slots.x` and `.z` only, so
-// one atlas holds terrain rows and content rows above them.
-
 struct BrickTraceSpace {
     world_min: vec4<f32>,
     pointer_extent: vec4<u32>,
@@ -81,10 +70,6 @@ fn brick_ray_box(
     return vec2(enter, exit);
 }
 
-// When the ray leaves `voxel` along one axis, measured from the eye. Each
-// crossing is taken afresh rather than added to the one before, so its error
-// is one subtraction's and one division's however long the walk, and the
-// walk steps the same way from a voxel wherever it began.
 fn brick_crossing(origin: f32, direction: f32, voxel: i32) -> f32 {
     if (direction > 1e-6) {
         return (f32(voxel + 1) - origin) / direction;
@@ -106,11 +91,6 @@ fn brick_dda(
     if (interval.x > interval.y || start_t > interval.y) {
         return BrickHit(0u, far, vec3(0.0, 1.0, 0.0), false);
     }
-    // The walk starts the offset past where the ray enters. Far from the
-    // eye that offset is below f32's resolution and the start can round
-    // onto or past the entry face, so the first voxel is clamped into the
-    // pointer volume; a ray whose path through it is shorter than the
-    // offset has missed it.
     let low = vec3<i32>(space.world_min.xyz);
     let high = low + vec3<i32>(space.pointer_extent.xyz) * 8 - vec3(1);
     var voxel = clamp(vec3<i32>(floor(eye + direction * start_t)), low, high);

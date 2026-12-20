@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The lagged seam on a real device (physics catalog plan, P5b): a settle
-//! through `seiche::gpu` meets the CPU settle's bounds with the device
-//! counted as running; a sign-flipped device law fails the overlap check; a
-//! device lost mid-run hands the steps back to the CPU; and the per-tick cost
-//! that sets a native host's threshold.
-//!
-//! Needs a real adapter, so each test skips where there is none.
-
 #![cfg(feature = "gpu")]
 
 use std::time::Instant;
@@ -73,9 +59,6 @@ fn trio(nodes: &[(NodeKey, Point2D<f32>)]) -> Simulation {
     sim
 }
 
-/// Overlapping pairs (closer than two node radii) and spread, the receipts'
-/// signature numbers. The overlap scan is a uniform grid, so it stays cheap
-/// at sizes the pairwise `layout_stats` would not.
 fn signature(sim: &Simulation, nodes: &[(NodeKey, Point2D<f32>)]) -> (usize, f32) {
     let positions: Vec<Point2D<f32>> = nodes
         .iter()
@@ -117,9 +100,6 @@ fn signature(sim: &Simulation, nodes: &[(NodeKey, Point2D<f32>)]) -> (usize, f32
     (overlaps, spread)
 }
 
-/// A device lane with a fault: the law's strength negated (the positive
-/// control), or every submission refused after `lose_after` of them (a
-/// device lost mid-run).
 struct Faulty {
     inner: DeviceRepulsion,
     sign: f32,
@@ -163,9 +143,6 @@ fn settle(sim: &mut Simulation, ticks: usize) {
     }
 }
 
-/// Tick at 60 Hz, as a native physics actor paces itself, so an answer has
-/// the frame a real host gives it. Returns the busy time per tick in ms, the
-/// sleeps excluded.
 fn paced(sim: &mut Simulation, ticks: usize) -> f64 {
     let frame = std::time::Duration::from_secs_f64(1.0 / 60.0);
     let mut busy = std::time::Duration::ZERO;
@@ -224,7 +201,6 @@ fn a_two_thousand_node_settle_on_the_device_meets_the_cpu_bounds() {
         gpu_energy <= cpu_energy.max(1.0) * 2.0,
         "energy {gpu_energy} against the CPU's {cpu_energy}"
     );
-    // The device ran: answers counted on the device, and most steps used one.
     assert!(device.answers() > 0);
     assert!(
         stats.device_steps * 2 >= ticks as u64,
@@ -292,8 +268,6 @@ fn a_device_lost_mid_run_hands_the_steps_to_the_cpu() {
         "lost after 100: {overlaps} overlaps, spread {spread:.1} (cpu {cpu_overlaps}, \
          {cpu_spread:.1}); {stats:?}"
     );
-    // At most one device step per accepted submission, and every step after
-    // the loss refused and run on the CPU.
     assert!(
         stats.device_steps > 0 && stats.device_steps <= 100,
         "{stats:?}"
@@ -309,11 +283,6 @@ fn a_device_lost_mid_run_hands_the_steps_to_the_cpu() {
     assert!((spread - cpu_spread).abs() / cpu_spread < 0.05);
 }
 
-/// Physics cost per tick, the CPU law against the lagged device lane with
-/// N = 1, from 100 to 10,000 nodes: the crossover is a native host's
-/// threshold. The device run is paced at 60 Hz, as a native actor is, and
-/// both report busy time per tick.
-/// `cargo test -p seiche --features gpu --release --test gpu_repulsion -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn lagged_cost_per_tick() {

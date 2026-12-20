@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl BodyWorld {
@@ -64,11 +58,6 @@ impl BodyWorld {
         Ok(())
     }
 
-    /// # Errors
-    ///
-    /// Refuses, changing nothing, a body that fails validation
-    /// (`InvalidBody`, `InvalidCollider`) and a collider naming a shape the
-    /// table does not hold (`UnknownShape`).
     pub fn spawn(&mut self, desc: BodyDesc) -> Result<BodyId, BodyError> {
         validate_body(&desc)?;
         for collider in &desc.colliders {
@@ -89,12 +78,6 @@ impl BodyWorld {
         Ok(id)
     }
 
-    /// Remove a body; its joints go with it and are reported in the next
-    /// step's `removed_joints`.
-    ///
-    /// # Errors
-    ///
-    /// Refuses an unknown or stale body (`UnknownBody`).
     pub fn despawn(&mut self, id: BodyId) -> Result<BodyState, BodyError> {
         let state = self.state(id).ok_or(BodyError::UnknownBody(id))?;
         self.drop_joints_of(id);
@@ -128,8 +111,6 @@ impl BodyWorld {
         self.backend.state(id)
     }
 
-    /// A stable-slot-ordered state snapshot for save preparation, renderer
-    /// bootstrap, or a newly attached consumer.
     pub fn states(&self) -> Vec<BodyState> {
         self.ids().filter_map(|id| self.state(id)).collect()
     }
@@ -246,9 +227,6 @@ impl BodyWorld {
         Ok(())
     }
 
-    /// Constrain a requested translation against the world and queue the
-    /// resulting target on a position-kinematic body. The selected collider is
-    /// the character shape; its sibling colliders move with the same body.
     pub fn move_character(
         &mut self,
         collider: ColliderId,
@@ -271,8 +249,6 @@ impl BodyWorld {
         Ok(movement)
     }
 
-    /// Apply sparse edits directly to a voxel collider's acceleration
-    /// structure. The collider retains its identity and material.
     pub fn edit_voxels(
         &mut self,
         collider: ColliderId,
@@ -417,23 +393,15 @@ impl BodyWorld {
         })
     }
 
-    /// Interaction stops caused by a despawn are available before another
-    /// physics step. Engine frames drain these even when elapsed time produces
-    /// zero fixed steps.
     pub fn drain_events(&mut self) -> Vec<InteractionEvent> {
         std::mem::take(&mut self.pending_events)
     }
 
-    /// Drain bodies changed by commands since the last step. A renderer can
-    /// use this on a zero-step frame so spawns, despawns of its own handles,
-    /// teleports, and voxel edits are not held until simulation advances.
     pub fn drain_changes(&mut self) -> Vec<BodyState> {
         let dirty = std::mem::take(&mut self.dirty_bodies);
         dirty.into_iter().filter_map(|id| self.state(id)).collect()
     }
 
-    /// Drain stable ids removed since the previous step or drain. Renderers
-    /// and other projections use this to retire their own instances.
     pub fn drain_removed(&mut self) -> Vec<BodyId> {
         std::mem::take(&mut self.pending_removed)
     }

@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Bounded, view-local flexible paths for the independent P5 link-dynamics probe.
-//!
-//! This evaluator consumes ordinary endpoint coordinates and declared field
-//! inputs. It has no graph, persistence, or host-rendering authority. Output
-//! points are temporary geometry keyed by the caller's link id; endpoints and
-//! identity are copied through unchanged.
-
 use std::collections::HashSet;
 
 use crate::{FieldDef, FieldId, FieldRegistry, ScalarField, VectorField, eval_vector};
@@ -25,9 +12,6 @@ pub const MAX_FIELD_AST_DEPTH: usize = 16;
 const MAX_WORK_UNITS: usize = 2_000_000;
 const MAX_INPUT_MAGNITUDE: f32 = 10_000.0;
 
-/// One fixed-endpoint link appearance. `id` must be unique in the input batch.
-/// Endpoints retain caller identity. Compatible paths match samples by fixed
-/// endpoint geometry, so endpoint labels do not affect the response.
 #[derive(Clone, Copy, Debug)]
 pub struct ResponsiveLink<'a> {
     pub id: u64,
@@ -38,15 +22,12 @@ pub struct ResponsiveLink<'a> {
     pub compatibility: Option<&'a str>,
 }
 
-/// A declared field contribution to the path response.
 #[derive(Clone, Copy, Debug)]
 pub struct PathField<'a> {
     pub field: &'a VectorField,
     pub strength: f32,
 }
 
-/// Independent view-local response controls. Values are validated before work
-/// begins; disabling a response skips it without changing the other response.
 #[derive(Clone, Copy, Debug)]
 pub struct ResponsivePathConfig {
     pub control_points: usize,
@@ -76,7 +57,6 @@ impl Default for ResponsivePathConfig {
     }
 }
 
-/// Rebuildable geometry for one link appearance, retaining its caller identity.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResponsivePath {
     pub id: u64,
@@ -101,8 +81,6 @@ pub enum ResponsivePathError {
     NonFiniteFieldOutput,
 }
 
-/// Evaluate a deterministic batch of responsive paths under a fixed work cap.
-/// Input order is output order and defines tie-free accumulation order.
 pub fn evaluate_responsive_paths(
     links: &[ResponsiveLink<'_>],
     fields: &[PathField<'_>],
@@ -313,10 +291,6 @@ fn finite_pair(pair: (f32, f32)) -> bool {
     pair.0.is_finite() && pair.1.is_finite()
 }
 
-/// Choose the endpoint pairing with the lower total squared distance. Equal
-/// pairings use endpoint-coordinate order for a stable direction tie-break.
-/// This geometry rule is only a fixture correspondence; it declares no
-/// semantic relation between the links.
 fn correspondence_is_reversed(a: &ResponsiveLink<'_>, b: &ResponsiveLink<'_>) -> bool {
     let direct = distance_squared(a.start, b.start) + distance_squared(a.end, b.end);
     let crossed = distance_squared(a.start, b.end) + distance_squared(a.end, b.start);
@@ -347,8 +321,6 @@ fn count_ast_node(nodes: &mut usize, depth: usize) -> Result<(), ResponsivePathE
     Ok(())
 }
 
-/// Return a conservative number of primitive field operations for one vector
-/// evaluation, expanding registry samples while detecting cycles.
 fn validate_vector_field(
     field: &VectorField,
     registry: &FieldRegistry,
@@ -404,10 +376,6 @@ fn validate_vector_field(
     Ok(cost)
 }
 
-/// Return `(eval_scalar_cost, grad_scalar_cost)` while checking every stored
-/// child and sampled registry definition. A finite-difference gradient costs
-/// four complete scalar evaluations; analytic cases use their actual child
-/// expansion, including Gaussian center sampling.
 fn validate_scalar_field(
     field: &ScalarField,
     registry: &FieldRegistry,
@@ -428,8 +396,6 @@ fn validate_scalar_field(
                 return Err(ResponsivePathError::InputOutOfRange);
             }
             let center = validate_vector_field(center, registry, depth + 1, nodes, active)?;
-            // `eval_scalar(Gaussian)` samples its center once. The analytic
-            // gradient samples it once directly and once through eval_scalar.
             let evaluate = sat_add(1, center);
             (evaluate, sat_add(1, sat_add(center, evaluate)))
         },

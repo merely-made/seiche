@@ -8,9 +8,6 @@ use seiche_model::{
 use super::{LawInputs, LawSources};
 use crate::{Force, Grouped, Partition, Weighted};
 
-/// A law's repulsion terms alone, each its own force: a single-term force
-/// as it is, a term of a bundle by its isolation. Every force law in the
-/// catalog carries one (`NodeExclusion` at least).
 fn repulsion_terms(forces: Vec<Box<dyn Force>>) -> Vec<Box<dyn Force>> {
     let is_repulsion = |t: &crate::Term| matches!(t.kernel, crate::Kernel::Repulsion { .. });
     let mut out = Vec::new();
@@ -34,7 +31,6 @@ fn repulsion_terms(forces: Vec<Box<dyn Force>>) -> Vec<Box<dyn Force>> {
 }
 
 impl LawInputs<'_> {
-    /// `law`'s forces, each at `weight`.
     fn weighted_law(
         &self,
         law: PhysicsLaw,
@@ -50,9 +46,6 @@ impl LawInputs<'_> {
             .collect()
     }
 
-    /// The grouped composition over these inputs: the outer law's repulsion
-    /// built over the groups' graph at the outer weight (F71), an inner law
-    /// built over each group's members and the edges inside it.
     pub fn grouped_force(&self, grouping: &PhysicsGrouping, sources: LawSources) -> Box<dyn Force> {
         let groups = match &grouping.groups {
             GroupSource::Channel(source) => self.groups(*source),
@@ -86,8 +79,6 @@ impl LawInputs<'_> {
 }
 
 impl LawInputs<'_> {
-    /// The law slot's forces, `law` or `composition` when one is set, then
-    /// the overlays: what a canvas runs, and a board mirroring its stage.
     pub fn composed(
         &self,
         law: PhysicsLaw,
@@ -114,10 +105,6 @@ impl LawInputs<'_> {
     }
 }
 
-/// The forces a descriptor names: the law slot (the law, or the composition),
-/// then the overlays, built over its resolved inputs. The same builders as
-/// [`LawInputs::composed`], so the forces are those a host would build in
-/// process from the same inputs.
 pub fn build_force_set(descriptor: &ForceSetDescriptor) -> Vec<Box<dyn Force>> {
     if let Some(cutoff) = descriptor.contact_cutoff {
         return contact_only(cutoff);
@@ -130,11 +117,6 @@ pub fn build_force_set(descriptor: &ForceSetDescriptor) -> Vec<Box<dyn Force>> {
     )
 }
 
-/// [`build_force_set`], reading the physics channels from `cache` when the
-/// descriptor names its inputs with a revision: a second build at the same
-/// revision (a law or overlay change over an unchanged graph) takes PageRank,
-/// the colouring and the depths from the first. The forces are the same ones
-/// either way.
 pub fn build_force_set_cached(
     descriptor: &ForceSetDescriptor,
     cache: &std::rc::Rc<std::cell::RefCell<super::ChannelCache>>,
@@ -157,7 +139,6 @@ pub fn build_force_set_cached(
     )
 }
 
-/// Contact separation alone: the one force a descriptor with a `contact_cutoff` builds.
 fn contact_only(cutoff: f32) -> Vec<Box<dyn Force>> {
     vec![Box::new(crate::NodeExclusion {
         cutoff,

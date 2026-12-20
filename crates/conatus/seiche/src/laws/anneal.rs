@@ -1,20 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Anneal: Davidson–Harel simulated annealing.
-//!
-//! Not a force law at all, and in this catalog on purpose: positions descend
-//! an energy — edge lengths near an ideal, nodes apart, everything near the
-//! centre — by proposing random moves and accepting the worse ones with a
-//! probability that falls as a temperature cools. Early, the layout jumps out
-//! of bad configurations; late, it polishes. The result is a still, balanced
-//! picture arrived at stochastically, and a seeded run is the same picture
-//! twice. It writes positions rather than forces, which the force context
-//! permits, and it stops of its own accord when the temperature is spent.
-
 use std::sync::Mutex;
 
 #[cfg(feature = "engine")]
@@ -30,17 +13,12 @@ use super::{Rng};
 #[cfg(feature = "engine")]
 use super::{node_positions};
 
-/// Simulated annealing on a layout energy.
 #[derive(Debug)]
 pub struct Anneal {
     state: Mutex<(f32, Rng)>,
-    /// Starting temperature, in energy units.
     pub initial_temperature: f32,
-    /// Multiplier per tick.
     pub cooling: f32,
-    /// Below this the law is finished and does nothing.
     pub floor: f32,
-    /// The largest proposed move at the initial temperature.
     pub step: f32,
     pub ideal_edge: f32,
     pub repulsion: f32,
@@ -62,7 +40,6 @@ impl Anneal {
         }
     }
 
-    /// The current temperature; `<= floor` once the schedule is spent.
     pub fn temperature(&self) -> f32 {
         self.state
             .lock()
@@ -70,9 +47,6 @@ impl Anneal {
             .0
     }
 
-    /// The energy of a layout: edge-length error squared, plus pairwise
-    /// repulsion, plus a gravity term. Public so a test or receipt measures
-    /// what the law minimizes.
     pub fn energy(&self, positions: &[(NodeKey, Vector)], edges: &[(NodeKey, NodeKey)]) -> f32 {
         let index: std::collections::HashMap<NodeKey, usize> = positions
             .iter()
@@ -97,7 +71,6 @@ impl Anneal {
         energy
     }
 
-    /// The part of the energy involving node `i` at `candidate`.
     fn local_energy(
         &self,
         i: usize,
@@ -123,7 +96,6 @@ impl Anneal {
 impl Force for Anneal {
     #[cfg(feature = "engine")]
     fn apply(&self, ctx: &mut ForceContext<'_>, _dt: f32) {
-        // A kinematic law: other terms' forces enter converted (G3).
         super::convert_forces(ctx);
         let mut state = self
             .state
@@ -152,9 +124,6 @@ impl Force for Anneal {
         }
         let scale = self.step * (*temperature / self.initial_temperature).sqrt().max(0.05);
         for i in 0..positions.len() {
-            // A pinned (kinematic) body belongs to the drag: it stays in the
-            // energy as a neighbour but is never moved. Writing its
-            // translation would overwrite its kinematic target.
             if !ctx
                 .bodies
                 .get(nodes[i].1)
@@ -181,9 +150,6 @@ impl Force for Anneal {
     }
 }
 
-/// A realization rather than a kernel (class K): Metropolis moves over an
-/// energy with Springs' functional form (the brief's finding F-b), exposed
-/// so a receipt can watch it fall.
 impl Declared for Anneal {
     fn terms(&self) -> Vec<Term> {
         vec![
@@ -209,8 +175,6 @@ mod tests {
     use crate::Simulation;
     use euclid::default::Point2D;
 
-    /// The law's claim: the energy after the schedule is below the energy
-    /// before, and the run is reproducible from its seed.
     #[test]
     fn energy_falls_and_the_seed_reproduces() {
         let keys: Vec<NodeKey> = (0..8).map(NodeKey::new).collect();
@@ -260,8 +224,6 @@ mod tests {
         }
     }
 
-    /// A pinned (kinematic) body is the drag's, not the walk's: it stays at
-    /// its kinematic target while the others anneal around it.
     #[test]
     fn a_pinned_body_stays_at_its_kinematic_target() {
         let keys: Vec<NodeKey> = (0..8).map(NodeKey::new).collect();

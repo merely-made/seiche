@@ -1,29 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Groups: an outer law between groups and an inner law within each.
-//!
-//! The grouped combinator (dynamics grammar plan, G3; P7c). The outer law
-//! runs over one body per group, at the group's centroid, with the groups'
-//! graph (a pair of groups joined when any edge crosses between them) as its
-//! edges. Each member takes its weight share of its group's centroid force,
-//! `F_g / n_g` (ruled 2026-10-02, F9 "Weight share"): the centroid is the
-//! members' mean, so this is the true gradient of the outer energy, and the
-//! group answers as one body of all its members' mass. The inner law is its
-//! own instance per group, run under a membership mask: it sees only that
-//! group's members and the edges inside it, so pairs and edges across groups
-//! are the outer law's alone. Unary inner terms act on every member as usual.
-//!
-//! The first instance is the one Mark named: Charge between meaning
-//! clusters, Springs within.
-//!
-//! *Reading, not ruled:* the outer law's bodies are the centroids, one each,
-//! with no mass of their own, so an outer law that reads inertial mass
-//! (Orbit) does not belong here.
-
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
@@ -36,19 +10,13 @@ use crate::{Declared, Force, Layout, NodeKey, Term, Topology};
 #[cfg(feature = "engine")]
 use crate::{ForceContext};
 
-/// How a group's centroid force reaches its members.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spread {
-    /// Each member takes `F_g / n_g` (F9, ruled).
     WeightShare,
-    /// Each member takes all of `F_g`: F9's rejected option, kept only as the
-    /// reciprocity instrument's positive control.
     #[cfg(test)]
     FullForce,
 }
 
-/// A partition of the nodes into groups, with the edges inside each group
-/// and the groups' own graph. Groups are in id order, members in key order.
 #[derive(Clone, Debug, Default)]
 pub struct Partition {
     groups: Vec<(u32, Vec<NodeKey>)>,
@@ -57,7 +25,6 @@ pub struct Partition {
 }
 
 impl Partition {
-    /// Each node's group, and the topology. A node with no group is left out.
     pub fn new(
         groups: impl IntoIterator<Item = (NodeKey, u32)>,
         edges: &[(NodeKey, NodeKey)],
@@ -113,13 +80,10 @@ impl Partition {
         self.groups.is_empty()
     }
 
-    /// Group `g`'s members and the edges inside it.
     pub fn group(&self, g: usize) -> (&[NodeKey], &[(NodeKey, NodeKey)]) {
         (&self.groups[g].1, &self.inner_edges[g])
     }
 
-    /// The groups' graph: one key per group (`NodeKey::new(g)`, in group
-    /// order) and an edge for each pair of groups an edge crosses between.
     pub fn outer_graph(&self) -> (Vec<NodeKey>, Vec<(NodeKey, NodeKey)>) {
         (
             (0..self.groups.len()).map(NodeKey::new).collect(),
@@ -128,17 +92,14 @@ impl Partition {
     }
 }
 
-/// The forces, shared between a composition and its isolated terms.
 struct Laws {
     outer: Vec<Box<dyn Force>>,
     inner: Vec<Vec<Box<dyn Force>>>,
 }
 
-/// The centroid bodies the outer law runs over (the engine's; empty without it).
 #[cfg(not(feature = "engine"))]
 struct Centroids;
 
-/// The centroid bodies the outer law runs over.
 #[cfg(feature = "engine")]
 struct Centroids {
     bodies: RigidBodySet,
@@ -147,7 +108,6 @@ struct Centroids {
     by_group: HashMap<NodeKey, RigidBodyHandle>,
 }
 
-/// Which of the composition's terms act: all of them, or one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Only {
     All,
@@ -155,7 +115,6 @@ enum Only {
     Inner(usize, usize),
 }
 
-/// An outer law between groups and an inner law within each. See the module docs.
 pub struct Grouped {
     partition: Arc<Partition>,
     laws: Arc<Mutex<Laws>>,
@@ -165,8 +124,6 @@ pub struct Grouped {
 }
 
 impl Grouped {
-    /// `outer` built over [`Partition::outer_graph`]; `inner` one law per
-    /// group, in group order, each built over that group's members and edges.
     pub fn new(
         partition: Partition,
         outer: Vec<Box<dyn Force>>,
@@ -200,7 +157,6 @@ impl Grouped {
         }
     }
 
-    /// The same composition with another spread rule.
     pub fn with_spread(mut self, spread: Spread) -> Self {
         self.spread = spread;
         self
@@ -214,7 +170,6 @@ impl Grouped {
         self.laws.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Group `g`'s members present now, keyed to their bodies.
     #[cfg(feature = "engine")]
     fn members(
         &self,
@@ -332,7 +287,6 @@ impl Grouped {
         }
     }
 
-    /// Outer term `t` as (force, term within it), or inner likewise.
     fn locate(&self, laws: &Laws, term: usize) -> Only {
         let outer = flat_terms(&laws.outer);
         if term < outer.len() {
@@ -350,7 +304,6 @@ impl Grouped {
         }
     }
 
-    /// Group `g`'s members as a layout, in key order.
     fn group_layout(&self, g: usize, layout: &Layout<'_>) -> Vec<(NodeKey, Vector)> {
         let at: HashMap<NodeKey, Vector> = layout.nodes.iter().copied().collect();
         self.partition
@@ -362,7 +315,6 @@ impl Grouped {
     }
 }
 
-/// Every term of a force list as (force index, term within it).
 fn flat_terms(forces: &[Box<dyn Force>]) -> Vec<(usize, usize)> {
     forces
         .iter()
@@ -371,7 +323,6 @@ fn flat_terms(forces: &[Box<dyn Force>]) -> Vec<(usize, usize)> {
         .collect()
 }
 
-/// Apply every force, or only term `t` of force `f`.
 #[cfg(feature = "engine")]
 fn apply_terms(
     forces: &[Box<dyn Force>],
@@ -413,13 +364,9 @@ impl Force for Grouped {
     }
 }
 
-/// The outer terms over groups, then the inner law's terms (every group's
-/// inner law is the same law).
 impl Declared for Grouped {
     fn terms(&self) -> Vec<Term> {
         let laws = self.laws();
-        // Between groups an outer pair or edge term is groups against groups;
-        // an outer unary term still pulls each group alone.
         let outer = laws.outer.iter().flat_map(|f| f.terms()).map(|mut term| {
             if term.topology.is_internal() {
                 term.topology = Topology::Groups;
@@ -457,8 +404,6 @@ impl Declared for Grouped {
         })
     }
 
-    /// Outer: the outer term's energy at the centroids. Inner: the sum over
-    /// groups of each group's inner term's energy over its members.
     fn energy(&self, term: usize, layout: &Layout<'_>) -> Option<f64> {
         let laws = self.laws();
         let only = match self.only {

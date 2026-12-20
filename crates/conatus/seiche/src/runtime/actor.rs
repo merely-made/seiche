@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The actor half of the runtime: the thread body that owns an offloaded
-//! [`Simulation`], applies [`PhysicsCommand`]s and paces its intervals.
-
 use std::time::Duration;
 
 use super::{PhysicsCommand, Speed, speed};
@@ -18,20 +9,17 @@ use armillary::Emitter;
 #[cfg(feature = "actor")]
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-/// The actor's settle/drag state beside its simulation.
 pub(super) struct ActorState {
     pub(super) ticks_remaining: u32,
     pub(super) dragging: bool,
     pub(super) halted: bool,
     pub(super) command_epoch: u64,
     pub(super) pace: speed::Pace,
-    /// The clock the step budget reads: whoever runs the step picks it.
     pub(super) clock: fn() -> Duration,
 }
 
 #[cfg(all(test, feature = "actor"))]
 impl ActorState {
-    /// A real-time actor state with no pace carried over (tests).
     pub(super) fn fresh(ticks_remaining: u32, dragging: bool, halted: bool) -> Self {
         Self {
             ticks_remaining,
@@ -44,11 +32,6 @@ impl ActorState {
     }
 }
 
-/// The actor thread body: own the simulation, apply commands, and run one
-/// interval of [`TICK_DURATION`] at a time while there is work: the ticks the
-/// speed owes (up to the budget), one snapshot, then sleep out the interval.
-/// Parks on `recv` when idle (no busy-spin), and ends when the command channel
-/// closes (the handle drops).
 #[cfg(feature = "actor")]
 pub(super) fn run(
     mut sim: Simulation,
@@ -66,9 +49,6 @@ pub(super) fn run(
 
     loop {
         let mut changed = false;
-        // Idle: block for the next command so the thread parks. A closed channel
-        // (the host dropped the handle) ends the actor. A perpetual scene (a drifting
-        // backdrop) is never idle, so the actor keeps ticking instead of parking.
         if !should_tick(&sim, state.ticks_remaining, state.dragging, state.halted) {
             last_interval = None;
             match commands.recv() {
@@ -79,10 +59,6 @@ pub(super) fn run(
                 Err(_) => return,
             }
         }
-        // Drain any further pending commands without blocking. A disconnect means
-        // the host is gone: stop accepting commands, but still run out whatever
-        // settle is already queued before exiting (so a drop right after a
-        // `Settle` does not throw away the layout work).
         let mut disconnected = false;
         loop {
             match commands.try_recv() {
@@ -97,8 +73,6 @@ pub(super) fn run(
                 },
             }
         }
-        // While there is work (a settle, a drag, or a perpetual scene), run the
-        // interval's ticks and emit the layout, drawn between ticks below real time.
         let interval = std::time::Instant::now();
         let moving = should_tick(&sim, state.ticks_remaining, state.dragging, state.halted);
         if moving {
@@ -115,7 +89,6 @@ pub(super) fn run(
                 wall,
             );
         }
-        // Seed/Halt must acknowledge their placement even when no tick follows.
         if moving || changed {
             generation = generation.wrapping_add(1);
             let settling = should_tick(&sim, state.ticks_remaining, state.dragging, state.halted);
@@ -137,14 +110,12 @@ pub(super) fn run(
         if moving {
             std::thread::sleep(TICK_DURATION.saturating_sub(interval.elapsed()));
         }
-        // Host gone and the settle budget spent: wind down.
         if disconnected && state.ticks_remaining == 0 {
             return;
         }
     }
 }
 
-/// Fold one command into the actor's simulation + settle/drag state.
 pub(super) fn apply(sim: &mut Simulation, cmd: PhysicsCommand, state: &mut ActorState) {
     match cmd {
         PhysicsCommand::SyncNodes(nodes) => sim.sync_nodes(nodes),
@@ -265,9 +236,6 @@ mod tests {
         );
     }
 
-    /// The actor processes a sync + settle and emits layout snapshots, then ends
-    /// cleanly when the handle drops. (The physics math itself is seiche's concern;
-    /// this is a protocol smoke test of the run loop.)
     #[test]
     fn actor_syncs_settles_and_emits_snapshots() {
         let (a, b) = (NodeKey::new(0), NodeKey::new(1));
@@ -285,8 +253,6 @@ mod tests {
         ]));
         handle.command(PhysicsCommand::SyncEdges(vec![(a, b)]));
         handle.command(PhysicsCommand::Settle(4));
-        // Dropping the handle closes the command channel; the actor finishes its
-        // settle, then ends. `iter` collects every emitted update to completion.
         drop(handle);
 
         let emitted: Vec<PhysicsUpdate> = updates.iter().collect();

@@ -1,17 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use serde::{Deserialize, Serialize};
 
 use nisus::VoxelEdit;
 
-/// Stable, generational identity for one simulated body.
-///
-/// Removing a body invalidates its id. Reusing the slot produces a new
-/// generation, so a delayed command cannot accidentally address a replacement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct BodyId(u64);
@@ -38,7 +28,6 @@ impl BodyId {
     }
 }
 
-/// Stable address of one collider belonging to a body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ColliderId {
     body: BodyId,
@@ -59,7 +48,6 @@ impl ColliderId {
     }
 }
 
-/// How a body advances.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BodyKind {
@@ -70,7 +58,6 @@ pub enum BodyKind {
     KinematicVelocity,
 }
 
-/// A right-handed, Y-up transform. Quaternion order is `[x, y, z, w]`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Transform {
     pub translation: [f32; 3],
@@ -103,7 +90,6 @@ pub struct Velocity {
     pub angular: [f32; 3],
 }
 
-/// Collision shape vocabulary owned by Conatus rather than its backend.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "shape", rename_all = "snake_case")]
 pub enum ColliderShape {
@@ -121,23 +107,16 @@ pub enum ColliderShape {
         half_height: f32,
         radius: f32,
     },
-    /// Sparse occupied cells. Coordinates name cells; `cell_size` is their
-    /// world-space extent. This shape can be edited in place through
-    /// [`crate::BodyWorld::edit_voxels`].
     VoxelGrid {
         cell_size: [f32; 3],
         occupied: Vec<[i32; 3]>,
     },
-    /// A shape inserted with [`crate::BodyWorld::insert_shape`], built once
-    /// and shared by every collider naming it. Serialized as `id`, since the
-    /// enum's tag is `shape`.
     Shared {
         #[serde(rename = "id")]
         shape: ShapeId,
     },
 }
 
-/// A shape in the world's shape table. Ids are never reused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ShapeId(u64);
@@ -152,13 +131,10 @@ impl ShapeId {
     }
 }
 
-/// A body's mass, given whole: with it, colliders add none.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MassProperties {
     pub mass: f32,
-    /// Body-local centre of mass.
     pub centre: [f32; 3],
-    /// About `centre`, body-local: xx, yy, zz, xy, xz, yz.
     pub inertia: [f32; 6],
 }
 
@@ -203,8 +179,6 @@ impl Default for Material {
     }
 }
 
-/// Symmetric layer filtering. Two colliders interact when each collider's
-/// membership is present in the other's filter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CollisionLayers {
     pub memberships: u32,
@@ -231,7 +205,6 @@ impl Default for CollisionLayers {
     }
 }
 
-/// Filtering shared by ray, shape, and overlap queries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpatialFilter {
     pub layers: CollisionLayers,
@@ -247,7 +220,6 @@ pub struct CharacterAutostep {
     pub include_dynamic_bodies: bool,
 }
 
-/// Configuration for collision-constrained kinematic movement.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CharacterConfig {
     pub up: [f32; 3],
@@ -341,8 +313,6 @@ impl ColliderDesc {
     }
 }
 
-/// Complete construction data for one body. Multiple colliders form a
-/// compound body while retaining distinct [`ColliderId`] parts for queries.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BodyDesc {
     pub kind: BodyKind,
@@ -353,8 +323,6 @@ pub struct BodyDesc {
     pub gravity_scale: f32,
     pub continuous_collision_detection: bool,
     pub colliders: Vec<ColliderDesc>,
-    /// `Some`: the body's mass is exactly this and its colliders add none;
-    /// `None`: density times each collider's volume.
     pub mass: Option<MassProperties>,
 }
 
@@ -426,7 +394,6 @@ impl BodyDesc {
     }
 }
 
-/// Backend-neutral state suitable for profile and spatial-frame preparation.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BodyState {
     pub id: BodyId,
@@ -436,8 +403,6 @@ pub struct BodyState {
     pub sleeping: bool,
 }
 
-/// Effective voxel-collider edits published to materialization systems and
-/// frame consumers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VoxelChange {
     pub collider: ColliderId,

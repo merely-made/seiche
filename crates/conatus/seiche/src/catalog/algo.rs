@@ -1,23 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The physics catalog's graph algorithms (dynamics grammar plan, G2c; F21, F149):
-//! `mass.degree`, `mass.pagerank`, the colouring, island and degree-band groups,
-//! the three depths, `distances.hops` and `edges.spanning`.
-//!
-//! Each producer reads a node list (in key order) and an edge list, one tuple
-//! per visible relation cell. The algorithms run over a petgraph view of the
-//! edges: the directed multigraph for PageRank, layering, dominators and
-//! components; the undirected simple graph (one edge per pair, cost
-//! `1 / multiplicity`) for the colouring, the spanning tree and the shortest
-//! paths. They are kernel-free and need only petgraph, so a grouped law can
-//! build per-subgroup forces from the subgroup's own inputs on the engine's
-//! side. A host that caches them (Pictograph's channel registry) names them
-//! through [`super::Channels`].
-
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use petgraph::Direction;
@@ -31,11 +11,9 @@ use petgraph::visit::EdgeRef;
 
 use crate::NodeKey;
 
-/// PageRank's damping and iteration budget.
 const PAGE_RANK_DAMPING: f32 = 0.85;
 const PAGE_RANK_ITERATIONS: usize = 50;
 
-/// The petgraph views of a node and edge list.
 struct Topology {
     directed: DiGraph<NodeKey, f32>,
     undirected: UnGraph<NodeKey, f32>,
@@ -91,8 +69,6 @@ fn degrees(edges: &[(NodeKey, NodeKey)]) -> HashMap<NodeKey, u32> {
     degree
 }
 
-/// `mass.degree`: each node's degree over the edges, a pair joined by two
-/// relations counting twice (F147).
 pub fn mass_degree(nodes: &[NodeKey], edges: &[(NodeKey, NodeKey)]) -> Vec<(NodeKey, f32)> {
     let degree = degrees(edges);
     nodes
@@ -101,8 +77,6 @@ pub fn mass_degree(nodes: &[NodeKey], edges: &[(NodeKey, NodeKey)]) -> Vec<(Node
         .collect()
 }
 
-/// `mass.pagerank`: PageRank over the directed view, scaled so the mean
-/// weight is one (comparable to log degree on a sparse graph).
 pub fn page_rank_weights(nodes: &[NodeKey], edges: &[(NodeKey, NodeKey)]) -> Vec<(NodeKey, f32)> {
     let view = Topology::new(nodes, edges);
     let n = view.directed.node_count();
@@ -124,8 +98,6 @@ pub fn page_rank_weights(nodes: &[NodeKey], edges: &[(NodeKey, NodeKey)]) -> Vec
         .collect()
 }
 
-/// `groups.coloring`: a proper colouring (DSATUR), adjacent nodes never
-/// sharing a group.
 pub fn coloring_groups(nodes: &[NodeKey], edges: &[(NodeKey, NodeKey)]) -> Vec<(NodeKey, u32)> {
     let view = Topology::new(nodes, edges);
     let (colors, _) = dsatur_coloring(&view.undirected);
@@ -143,12 +115,8 @@ pub fn coloring_groups(nodes: &[NodeKey], edges: &[(NodeKey, NodeKey)]) -> Vec<(
         .collect()
 }
 
-/// `groups.component`: every node's connected component (island), as a
-/// dense id.
 pub fn component_groups(nodes: &[NodeKey], edges: &[(NodeKey, NodeKey)]) -> Vec<(NodeKey, u32)> {
     let view = Topology::new(nodes, edges);
-    // The strongly-connected components of an undirected graph are its
-    // connected components.
     let mut of: HashMap<NodeKey, u32> = HashMap::new();
     let mut components = tarjan_scc(&view.undirected);
     components.sort_by_key(|members| members.iter().map(|i| i.index()).min());
@@ -163,7 +131,6 @@ pub fn component_groups(nodes: &[NodeKey], edges: &[(NodeKey, NodeKey)]) -> Vec<
         .collect()
 }
 
-/// `groups.degree`: degree bands, isolated, leaf, connected, hub.
 pub fn degree_bands(nodes: &[NodeKey], edges: &[(NodeKey, NodeKey)]) -> Vec<(NodeKey, u32)> {
     let degree = degrees(edges);
     nodes
@@ -183,8 +150,6 @@ pub fn degree_bands(nodes: &[NodeKey], edges: &[(NodeKey, NodeKey)]) -> Vec<(Nod
         .collect()
 }
 
-/// `depth.roots`: BFS depth from the roots, the nodes with no incoming edge,
-/// or every node when the graph is all cycles.
 pub fn root_depths(nodes: &[NodeKey], edges: &[(NodeKey, NodeKey)]) -> Vec<(NodeKey, u32)> {
     let mut incoming: HashSet<NodeKey> = HashSet::new();
     let mut out: HashMap<NodeKey, Vec<NodeKey>> = HashMap::new();
@@ -217,17 +182,12 @@ pub fn root_depths(nodes: &[NodeKey], edges: &[(NodeKey, NodeKey)]) -> Vec<(Node
             }
         }
     }
-    // A node reachable only through a cycle off the roots gets depth one,
-    // so nothing is left unplaced.
     nodes
         .iter()
         .map(|&key| (key, depth.get(&key).copied().unwrap_or(1)))
         .collect()
 }
 
-/// `depth.layers`: Sugiyama's layer step, a greedy feedback arc set cut so
-/// the directed view is acyclic, then longest-path layering in topological
-/// order.
 pub fn layer_depths(nodes: &[NodeKey], edges: &[(NodeKey, NodeKey)]) -> Vec<(NodeKey, u32)> {
     let view = Topology::new(nodes, edges);
     let mut dag = view.directed.clone();
@@ -259,10 +219,6 @@ pub fn layer_depths(nodes: &[NodeKey], edges: &[(NodeKey, NodeKey)]) -> Vec<(Nod
         .collect()
 }
 
-/// `depth.focus`: dominator-tree depth from `focus`, the number of nodes
-/// every path from the focus must pass through. Unreachable nodes sit one
-/// level below the deepest reachable one; a focus outside the view reads
-/// the roots' depths.
 pub fn focus_depths(
     nodes: &[NodeKey],
     edges: &[(NodeKey, NodeKey)],
@@ -291,9 +247,6 @@ pub fn focus_depths(
         .collect()
 }
 
-/// `edges.spanning`: the minimum spanning tree's edges over the undirected
-/// view (a pair with more relations is a shorter edge, so the tree prefers
-/// it), in the order the tree yields them.
 pub fn spanning_edges(nodes: &[NodeKey], edges: &[(NodeKey, NodeKey)]) -> Vec<(NodeKey, NodeKey)> {
     let view = Topology::new(nodes, edges);
     min_spanning_tree(&view.undirected)
@@ -307,8 +260,6 @@ pub fn spanning_edges(nodes: &[NodeKey], edges: &[(NodeKey, NodeKey)]) -> Vec<(N
         .collect()
 }
 
-/// `distances.hops`: shortest-path distances over the undirected view, each
-/// hop costing `1 / multiplicity`, every connected pair once.
 pub fn hop_distances(
     nodes: &[NodeKey],
     edges: &[(NodeKey, NodeKey)],

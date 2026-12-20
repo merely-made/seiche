@@ -1,33 +1,14 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The pointer pool's buddy allocator: the pool is cut into cubes of the page
-//! edge, a cube splits into eight of half the edge, the lowest free cube in
-//! Morton order is taken first, and eight free buddies merge.
-//!
-//! A cube is named by the Morton code of its origin in pointer cells, so the
-//! eight children of a cube of edge `e` at code `c` are `c + k * (e / 2)³`
-//! and cubes of every size share one order. Top-level pages never touched
-//! are not listed: every top-level page at or past `fresh` is free.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Pages {
     page_edge: u32,
-    /// Top-level pages in the pool.
     pages: u128,
-    /// Top-level pages, in Morton order, never yet taken.
     fresh: u128,
-    /// Free cubes by edge, as origin Morton codes.
     free: BTreeMap<u32, BTreeSet<u128>>,
 }
 
 impl Pages {
-    /// A pool `pool_edge` cells a side; both edges are powers of two and
-    /// `pool_edge >= page_edge`, checked by the caller.
     pub(crate) fn new(page_edge: u32, pool_edge: u32) -> Self {
         let per_axis = u128::from(pool_edge / page_edge);
         Self {
@@ -38,7 +19,6 @@ impl Pages {
         }
     }
 
-    /// The smallest power-of-two edge covering a grid's largest axis.
     pub(crate) fn edge_for(grid: [u32; 3]) -> u32 {
         grid.into_iter()
             .max()
@@ -47,8 +27,6 @@ impl Pages {
             .next_power_of_two()
     }
 
-    /// Take the lowest free cube of `edge` cells a side, splitting the lowest
-    /// larger one when none is free; `None` when nothing fits.
     pub(crate) fn take(&mut self, edge: u32) -> Option<[u32; 3]> {
         if edge > self.page_edge {
             return None;
@@ -64,7 +42,6 @@ impl Pages {
             size *= 2;
         };
         self.remove(size, code);
-        // Split down: keep the first child, free the other seven.
         while size > edge {
             size /= 2;
             let child = volume(size);
@@ -76,7 +53,6 @@ impl Pages {
         Some(decode(code))
     }
 
-    /// Return a cube taken with [`Self::take`], merging free buddies.
     pub(crate) fn give(&mut self, origin: [u32; 3], edge: u32) {
         let mut code = encode(origin);
         let mut size = edge;
@@ -102,7 +78,6 @@ impl Pages {
         self.free.retain(|_, set| !set.is_empty());
     }
 
-    /// Whether every cube is whole: nothing taken and nothing split.
     #[cfg(test)]
     pub(crate) fn whole(&self) -> bool {
         self.free.keys().all(|edge| *edge == self.page_edge)
@@ -139,13 +114,10 @@ impl Pages {
     }
 }
 
-/// Cells in a cube of `edge`, which is also the Morton stride between
-/// neighbouring cubes of that edge.
 fn volume(edge: u32) -> u128 {
     u128::from(edge).pow(3)
 }
 
-/// Interleave x, y and z bits, x lowest.
 pub(crate) fn encode(origin: [u32; 3]) -> u128 {
     let mut code = 0u128;
     for bit in 0..32 {

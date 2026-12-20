@@ -1,47 +1,13 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Composition by currency: which terms a law takes as they are, which it
-//! takes converted, and which it refuses.
-//!
-//! Ruled 2026-10-02, "Laws declare currency; catalog adapts or refuses":
-//! forces compose freely; a kinematic law takes forces converted to its
-//! currency ("overdamped, v = F/γ, the rule Hold already follows"); a
-//! resident law takes only forces with resident kernels or the lagged
-//! upload; the pickers grey out the rest with the reason.
-//!
-//! A law's currency comes from its declared terms ([`law_currency`]). The
-//! conversion is the kinematic law's own write: each tick it leaves its
-//! moving bodies at rest, so the forces other terms add are integrated for
-//! one step from rest, `v = F·dt / (m·(1 + c·dt))`, which is `F/γ` with
-//! `γ = m·(1/dt + c)` (`c` the linear damping). Hold has always done this,
-//! Anneal now does, and Density does once it takes a force
-//! ([`Density::converts`](crate::Density::converts)), off while overlays on
-//! Density stay refused, since on, a crowded start spreads less.
-//!
-//! Plan: `design_docs/archive_docs/2026-10-28/2026-10-02_dynamics_grammar_plan.md`, G3.
-
 use crate::{Currency, Force, Term};
 
-/// Why a kinematic law refuses a term that also writes state.
 pub const TWO_WRITERS: &str = "this law writes the bodies' state, and so would this term: \
                                two writes do not compose";
-/// Why a resident law refuses a force with no resident kernel.
 pub const NOT_RESIDENT: &str = "this law integrates on the GPU and takes only forces with a \
                                 resident kernel or the lagged upload";
-/// Why a resident law refuses a term that writes state on the CPU.
 pub const RESIDENT_WRITE: &str = "this law integrates on the GPU and takes no term that writes \
                                   the bodies' state on the CPU";
-/// Why a weighted mix refuses a law that does not add force.
 pub use seiche_model::composition::UNWEIGHTED;
 
-/// How a law's motion enters the step: kinematic if a term writes state
-/// every tick, resident if a term integrates on the GPU, force otherwise.
-/// Initial conditions ([`Term::once`]) and the integrator's own terms
-/// (contacts, damping) do not decide it.
 pub fn law_currency(terms: &[Term]) -> Currency {
     let mut currency = Currency::Force;
     for term in terms
@@ -57,7 +23,6 @@ pub fn law_currency(terms: &[Term]) -> Currency {
     currency
 }
 
-/// The currency of a whole force list (a law's forces, in order).
 pub fn currency_of(forces: &[Box<dyn Force>]) -> Currency {
     let terms: Vec<Term> = forces.iter().flat_map(|force| force.terms()).collect();
     law_currency(&terms)
@@ -65,8 +30,6 @@ pub fn currency_of(forces: &[Box<dyn Force>]) -> Currency {
 
 pub use seiche_model::catalog::Admission;
 
-/// What a law of `law` currency does with `term`; `resident` is whether the
-/// term has a resident kernel or the lagged upload.
 pub fn admit(law: Currency, term: &Term, resident: bool) -> Admission {
     if term.currency == Currency::Integrator || term.initial {
         return Admission::Compose;
@@ -82,7 +45,6 @@ pub fn admit(law: Currency, term: &Term, resident: bool) -> Admission {
     }
 }
 
-/// What a law of `law` currency does with every term of `force`.
 pub fn admit_force(law: Currency, force: &dyn Force) -> Admission {
     force
         .terms()
@@ -92,8 +54,6 @@ pub fn admit_force(law: Currency, force: &dyn Force) -> Admission {
         .fold(Admission::Compose, Admission::and)
 }
 
-/// Why a weighted mix of laws of these currencies is refused, if it is: a
-/// weight scales forces, so a mix holds force laws only.
 pub fn mix_refusal(laws: &[Currency]) -> Option<&'static str> {
     laws.iter()
         .any(|c| *c != Currency::Force)

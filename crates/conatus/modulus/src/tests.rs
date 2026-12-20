@@ -1,13 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Unit tests for the brick map and its shared shader. Split out of
-//! `lib.rs` to keep both files under the workspace's per-file size ceiling.
-//! What the shader reads for a voxel is its CPU mirror's
-//! `brick_material_at`, beside `BrickMap::trace` in `trace.rs`.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
@@ -126,7 +116,6 @@ fn a_retarget_retains_slots_and_recycles_evictions_deterministically() {
     assert_eq!(map.material_at([0, 0, 0]), 0, "the evicted brick is gone");
     assert_eq!(map.pointer_extent(), [4, 1, 4], "the extent never moves");
 
-    // The same sequence from scratch lands byte-identically.
     let mut again = BrickMap::with_capacity(BrickProjectionRevision(0), 1, [4, 1, 4]).unwrap();
     again
         .retarget(BrickProjectionRevision(1), [[0, 0, 0], [1, 0, 0]], source)
@@ -165,7 +154,6 @@ fn a_refused_retarget_writes_nothing() {
     assert_eq!(map.atlas, atlas);
     assert_eq!(map.origin(), held_origin);
 
-    // An unchanged selection is a no-op that needs no revision advance.
     let unchanged = map
         .retarget(BrickProjectionRevision(1), [[0, 0, 0]], source)
         .unwrap();
@@ -197,20 +185,17 @@ fn a_retargeted_map_reads_like_a_rebuilt_one() {
     assert_eq!(travelled.origin(), rebuilt.origin());
 }
 
-/// The recommended 8 MiB host budget on a device at wgpu's default limits.
 const CARD: AtlasLimits = AtlasLimits {
     max_texture_dimension_3d: 2048,
     max_atlas_bytes: 8 << 20,
 };
 
-/// `width` by `depth` bricks on the ground layer, in key order.
 fn grid(width: i16, depth: i16) -> Vec<BrickKey> {
     (0..width)
         .flat_map(|x| (0..depth).map(move |z| [x, 0, z]))
         .collect()
 }
 
-/// A solid brick per key, numbered from 2 so neighbours differ.
 fn solids(keys: &[BrickKey]) -> BTreeMap<BrickKey, [u8; BRICK_EDGE.pow(3) as usize]> {
     keys.iter()
         .enumerate()
@@ -218,13 +203,10 @@ fn solids(keys: &[BrickKey]) -> BTreeMap<BrickKey, [u8; BRICK_EDGE.pow(3) as usi
         .collect()
 }
 
-/// A brick's lowest voxel.
 fn voxel_origin(key: BrickKey) -> [i32; 3] {
     key.map(|axis| i32::from(axis) * BRICK_EDGE as i32)
 }
 
-/// A selection shrunk to its last key, which keeps the highest slot while
-/// only one key stays resident: the case the paging lane caught.
 struct Shrunk {
     map: BrickMap,
     kept: BrickKey,
@@ -232,7 +214,6 @@ struct Shrunk {
     material: u8,
 }
 
-/// The paging lane's case over `keys`, in whatever atlas `map` carries.
 fn shrink_to_the_last(mut map: BrickMap, keys: &[BrickKey]) -> Shrunk {
     let bricks = solids(keys);
     let source = |key: BrickKey| bricks.get(&key).map(|brick| brick.as_slice());
@@ -257,8 +238,6 @@ fn shrink_to_the_last(mut map: BrickMap, keys: &[BrickKey]) -> Shrunk {
     }
 }
 
-/// Three bricks in one atlas row, and 3,000 in twelve rows of a card-sized
-/// atlas, past the default cap.
 fn shrunk_cases() -> [Shrunk; 2] {
     let row = BrickMap::with_capacity(BrickProjectionRevision(0), 1, [4, 1, 1]).unwrap();
     let card = BrickMap::with_limits(BrickProjectionRevision(0), 3_000, [60, 1, 50], CARD).unwrap();
@@ -268,7 +247,6 @@ fn shrunk_cases() -> [Shrunk; 2] {
     ]
 }
 
-/// The first solid voxel straight down one column: the simplest pick ray.
 fn first_solid_down(read: impl Fn([i32; 3]) -> u8, x: i32, z: i32) -> Option<(i32, u8)> {
     (0..2 * BRICK_EDGE as i32).rev().find_map(|y| {
         let material = read([x, y, z]);
@@ -321,8 +299,6 @@ fn a_pick_after_a_shrink_meets_the_ground_the_tracer_draws() {
             drawn
         );
 
-        // Evicted ground, the kept brick and the empty pointer cells around
-        // it read alike through the map and through the shader's path.
         let edge = BRICK_EDGE as i32;
         for dx in -2 * edge..3 * edge {
             for y in 0..edge {
@@ -369,7 +345,6 @@ fn default_limits_keep_the_historical_cap() {
         maximum: 2_047,
     };
 
-    // Rows under the default cap, refused past it as before.
     let eight = BrickMap::with_capacity(revision, 8, [1, 1, 1]).unwrap();
     assert_eq!((eight.capacity(), eight.atlas().len()), (2_047, 1 << 20));
     let zero = BrickMap::with_capacity(revision, 0, [1, 1, 1]).unwrap();
@@ -377,13 +352,11 @@ fn default_limits_keep_the_historical_cap() {
     let nine = BrickMap::with_capacity(revision, 9, [1, 1, 1]);
     assert_eq!(nine.unwrap_err(), too_many(2_303));
 
-    // Asking by bricks under the default limits builds the same atlas.
     let by_bricks = BrickMap::with_limits(revision, 2_047, [1; 3], AtlasLimits::DEFAULT).unwrap();
     assert_eq!(by_bricks.slots(), eight.slots());
     let past = BrickMap::with_limits(revision, 2_048, [1; 3], AtlasLimits::DEFAULT);
     assert_eq!(past.unwrap_err(), too_many(2_048));
 
-    // from_keys has no limits of its own and keeps the default cap.
     let keys: Vec<BrickKey> = (0..2_048).map(|x| [x, 0, 0]).collect();
     let whole = BrickMap::from_keys(revision, keys, |_| None);
     assert_eq!(whole.unwrap_err(), too_many(2_048));
@@ -410,8 +383,6 @@ fn a_card_sized_map_holds_more_than_the_default_cap() {
         .unwrap();
     assert_eq!(delta.loaded_slots.len(), 3_000);
 
-    // Every brick, in rows past the old cap too, reads its own material
-    // through the map and through the shader's path.
     for (key, brick) in &bricks {
         let low = voxel_origin(*key);
         for at in [low, low.map(|axis| axis + BRICK_EDGE as i32 - 1)] {
@@ -424,7 +395,6 @@ fn a_card_sized_map_holds_more_than_the_default_cap() {
 #[test]
 fn card_limits_refuse_past_the_budget_and_the_texture_edge() {
     let revision = BrickProjectionRevision(0);
-    // The budget binds first: 8 MiB is 64 of the 256 rows a 2,048 edge allows.
     let full = BrickMap::with_limits(revision, 16_383, [1, 1, 1], CARD).unwrap();
     assert_eq!(full.atlas().len(), 8 << 20);
     assert_eq!(
@@ -435,8 +405,6 @@ fn card_limits_refuse_past_the_budget_and_the_texture_edge() {
         }
     );
 
-    // The edge binds first: the web tier's 256 texels are 32 rows, whatever
-    // the budget, and bound every pointer volume axis too.
     let web = AtlasLimits {
         max_texture_dimension_3d: 256,
         max_atlas_bytes: u64::MAX,
@@ -458,8 +426,6 @@ fn card_limits_refuse_past_the_budget_and_the_texture_edge() {
         }
     );
 
-    // Limits too small for one row refuse even an empty map, and no budget
-    // takes the atlas past 4 GiB.
     for cramped in [
         AtlasLimits {
             max_texture_dimension_3d: 64,

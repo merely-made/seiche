@@ -1,27 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Barnes–Hut quadtree for O(n log n) approximate n-body repulsion.
-//!
-//! Harvested from the retired `graph-layout` force-directed module (its
-//! deterministic arrangements moved to the `arrangements` crate; its physics
-//! belongs here, with seiche's live simulation). The quadtree groups distant
-//! bodies into their center-of-mass so each body's long-range repulsion is
-//! computed against ~log(n) pseudo-bodies instead of all n−1 peers — the
-//! standard acceleration for force-directed layout at scale. `θ`
-//! ([`BarnesHutConfig::theta`]) controls the accuracy/speed trade-off: a cell
-//! of size `s` at distance `d` is treated as a single mass when `s/d < θ`.
-//!
-//! This module is the spatial structure plus the [`repulsion_forces`]
-//! primitive. Wiring it into the live [`crate::Simulation`] tick as a
-//! [`crate::Force`] — a *global* charge-repulsion that would supplement
-//! `NodeExclusion`'s *local* overlap separation (or replace it at scale) — is
-//! a deliberate integration step, not done here: the two are different forces
-//! and which role Barnes-Hut plays in the orrery is a tuning decision.
-
 use euclid::default::{Point2D, Vector2D};
 #[cfg(feature = "engine")]
 use rapier2d::prelude::*;
@@ -32,15 +8,9 @@ use crate::{Class, Declared, Force, Kernel, Layout, Observable, Term, Topology};
 #[cfg(feature = "engine")]
 use crate::{ForceContext};
 
-/// Barnes–Hut approximation tuning.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BarnesHutConfig {
-    /// Approximation threshold. Smaller = more accurate (more recursion into
-    /// the quadtree), larger = faster but more approximate. Standard default
-    /// 0.5; `[0.0, 2.0]` is the useful range.
     pub theta: f32,
-    /// Minimum cell size before subdivision stops. Prevents infinite recursion
-    /// when bodies share a position. World-space units.
     pub min_cell_size: f32,
 }
 
@@ -53,12 +23,6 @@ impl Default for BarnesHutConfig {
     }
 }
 
-/// Per-body Barnes–Hut repulsion forces, one per input position in input order.
-///
-/// `k` is the ideal edge length (force-directed layouts use
-/// `sqrt(area / n) * scale`); the repulsion between two bodies at distance `d`
-/// is `c_repulse * k² * mass / d` (standard inverse-distance charge). `epsilon`
-/// floors the distance so coincident bodies don't blow up.
 pub fn repulsion_forces(
     positions: &[Point2D<f32>],
     config: BarnesHutConfig,
@@ -77,26 +41,10 @@ pub fn repulsion_forces(
         .collect()
 }
 
-/// Global Barnes–Hut charge repulsion as a composable [`Force`].
-///
-/// The O(n log n) counterpart to [`crate::NodeExclusion`]'s spatial-index
-/// pairwise charge: every body repels every other, with distant bodies
-/// approximated by their cell center-of-mass. The host chooses the role by
-/// which forces it registers — compose it *alongside* `NodeExclusion` (local
-/// overlap separation + global spread) or *instead of* it at scale (where the
-/// quadtree's complexity wins). Both modes are intended to be host-toggleable
-/// and tunable; that surfacing is a host concern, this is the building block.
-///
-/// Charge falloff is the force-directed `strength * mass / distance` form (not
-/// `NodeExclusion`'s inverse-square); `strength` will want re-calibrating
-/// against `NodeExclusion` when this is wired into the live tick.
 #[derive(Clone, Copy, Debug)]
 pub struct BarnesHutRepulsion {
-    /// Repulsion strength (force per unit mass at unit distance).
     pub strength: f32,
-    /// Distance floor, so coincident bodies do not produce infinite force.
     pub min_distance: f32,
-    /// Quadtree approximation tuning (θ accuracy/speed, min cell size).
     pub config: BarnesHutConfig,
 }
 
@@ -113,18 +61,12 @@ impl Default for BarnesHutRepulsion {
 impl Force for BarnesHutRepulsion {
     #[cfg(feature = "engine")]
     fn apply(&self, ctx: &mut ForceContext<'_>, _dt: f32) {
-        // Snapshot bodies in key order, then build the tree over the positions
-        // and apply each body's approximated repulsion. Key order makes the
-        // tree, and so every sum, the same in every run (ruled 2026-10-04, "Sum
-        // in key order"; HashMap order differed by up to ~70,000 ULP).
         let nodes = crate::laws::node_positions(ctx);
         let handles: Vec<RigidBodyHandle> = nodes.iter().map(|&(_, handle, _)| handle).collect();
         let positions: Vec<Point2D<f32>> = nodes
             .iter()
             .map(|&(_, _, t)| Point2D::new(t.x, t.y))
             .collect();
-        // k = 1.0 folds the ideal-edge-length term out, leaving
-        // `strength * mass / distance` per (pseudo-)body.
         let forces = repulsion_forces(
             &positions,
             self.config,
@@ -140,10 +82,6 @@ impl Force for BarnesHutRepulsion {
     }
 }
 
-/// The exact charge this force approximates: `−s·ln d` per pair, constant
-/// inside the distance floor (where the quadtree applies no push). The
-/// quadtree at `θ` is its Barnes–Hut rung, so its forces match this energy's
-/// gradient only to the rung's tolerance.
 impl Declared for BarnesHutRepulsion {
     fn scale(&self, _term: usize) -> Option<crate::scale::Scale> {
         Some(crate::scale::Scale {
@@ -179,8 +117,6 @@ impl Declared for BarnesHutRepulsion {
         Some(energy)
     }
 }
-
-// ── Quadtree ───────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Copy)]
 struct Bounds {
@@ -245,14 +181,12 @@ fn compute_bounds(positions: &[Point2D<f32>], min_cell_size: f32) -> Bounds {
         max.x = max.x.max(p.x);
         max.y = max.y.max(p.y);
     }
-    // Avoid degenerate bounds (all points coincide).
     if (max.x - min.x).abs() < min_cell_size {
         max.x = min.x + min_cell_size;
     }
     if (max.y - min.y).abs() < min_cell_size {
         max.y = min.y + min_cell_size;
     }
-    // Make square so quadrants are uniform.
     let size = (max.x - min.x).max(max.y - min.y);
     Bounds {
         min,
@@ -294,7 +228,6 @@ impl Quadtree {
                 mass: existing_mass,
             } => {
                 if bounds.size() <= min_cell_size {
-                    // Coincident-or-near points: merge into this leaf's mass.
                     let total = *existing_mass + mass;
                     let mid = Point2D::new(
                         (existing_pos.x * *existing_mass + position.x * mass) / total,
@@ -304,7 +237,6 @@ impl Quadtree {
                     *existing_mass = total;
                     return;
                 }
-                // Split: convert to Internal and insert both points.
                 let existing_position = *existing_pos;
                 let existing_m = *existing_mass;
                 let mut children: [Box<Quadtree>; 4] = [
@@ -352,8 +284,6 @@ impl Quadtree {
         }
     }
 
-    /// Accumulated repulsion on a body at `target`. Standard inverse-distance
-    /// charge: `c_repulse * k² * mass / d` per (pseudo-)body, directed away.
     fn compute_repulsion(
         &self,
         target: Point2D<f32>,
@@ -388,7 +318,6 @@ impl Quadtree {
                     let force = c_repulse * (k * k) * *total_mass / distance;
                     return (delta / distance) * force;
                 }
-                // Too close to approximate — recurse.
                 let mut acc = Vector2D::zero();
                 for child in children.iter() {
                     acc += child.compute_repulsion(target, k, epsilon, c_repulse, theta);
@@ -408,7 +337,6 @@ mod tests {
         let positions = [Point2D::new(0.0, 0.0), Point2D::new(1.0, 0.0)];
         let forces = repulsion_forces(&positions, BarnesHutConfig::default(), 30.0, 1.0, 0.01);
         assert_eq!(forces.len(), 2);
-        // Body 0 is pushed left (−x), body 1 right (+x).
         assert!(
             forces[0].x < 0.0,
             "left body should be pushed left: {forces:?}"
@@ -426,7 +354,6 @@ mod tests {
             Point2D::new(50.0, 50.0),
             Point2D::new(50.0, 50.0),
         ];
-        // Must terminate (the min-cell-size merge prevents unbounded recursion).
         let forces = repulsion_forces(&positions, BarnesHutConfig::default(), 30.0, 1.0, 0.01);
         assert_eq!(forces.len(), 3);
     }

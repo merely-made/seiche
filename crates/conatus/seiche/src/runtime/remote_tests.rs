@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! `Physics::Remote` over an in-process loopback: a [`PhysicsWorker`] on the
-//! far side of a transport that moves the same bytes a Web Worker's
-//! `postMessage` would, pumped by the test one interval a frame. The remote
-//! backend must land on the inline backend's trajectory bit for bit, over every
-//! law, and keep the order of commands issued before the far side is ready.
-
 use std::{
     cell::RefCell,
     collections::VecDeque,
@@ -35,15 +23,12 @@ fn clock() -> Duration {
 struct Hub {
     worker: Option<PhysicsWorker>,
     inbox: VecDeque<Vec<u8>>,
-    /// Messages the far side has been given, decoded to their kind.
     sent: Vec<String>,
-    /// The far side answers `Init` only once released.
     hold_ready: bool,
     held: Vec<Vec<u8>>,
     version: Option<u32>,
 }
 
-/// The test's end of the loopback, and the host's [`Transport`].
 #[derive(Clone)]
 struct Loopback(Rc<RefCell<Hub>>);
 
@@ -56,7 +41,6 @@ impl Loopback {
         })))
     }
 
-    /// One interval of the far side, as its timer would run it.
     fn pump(&self) {
         let mut hub = self.0.borrow_mut();
         let update = hub.worker.as_mut().unwrap().interval();
@@ -206,7 +190,6 @@ fn commands_before_ready_queue_in_order_and_replay_after_it() {
     let mut view = LayoutView::default();
     assert!(!physics.is_ready());
     assert_eq!(hub.0.borrow().sent, ["init"], "only the handshake went out");
-    // Frames before `Ready` fold nothing and the backend keeps asking for them.
     hub.pump();
     assert!(physics.advance_frame(&mut view));
     assert!(view.positions().next().is_none());
@@ -246,7 +229,7 @@ fn commands_with_no_wire_form_are_dropped_not_sent() {
     let hub = Loopback::new(false);
     let mut physics = Physics::remote(Box::new(hub.clone()));
     let mut view = LayoutView::default();
-    physics.refresh(&mut view); // reads Ready
+    physics.refresh(&mut view);
     physics.set_forces(vec![Box::new(crate::NodeExclusion::default())]);
     physics.set_lagged_repulsion(None, 0, 1);
     assert_eq!(hub.0.borrow().sent, ["init"]);
@@ -280,7 +263,6 @@ fn flow(nodes: &[NodeKey]) -> CouplingForce {
     )
 }
 
-/// What the entry handler was shown, less the process-local parts.
 fn entry_log(remote: bool) -> (Vec<(u64, usize, u64, Option<usize>)>, Vec<(usize, u32, u32)>) {
     const OUT: f32 = 1000.0;
     let (a, b) = (key(0), key(1));
@@ -361,20 +343,16 @@ fn the_worker_computes_each_channel_once_per_revision() {
     send(&mut worker, orbit_pagerank(PhysicsLaw::Orbit, Some(10)));
     let first = cache.borrow().runs();
     assert!(first.pagerank >= 1, "the first build computes PageRank: {first:?}");
-    // A second rebuild at the same revision (another law, same graph) computes nothing.
     send(&mut worker, orbit_pagerank(PhysicsLaw::Springs, Some(10)));
     send(&mut worker, orbit_pagerank(PhysicsLaw::Orbit, Some(10)));
     assert_eq!(cache.borrow().runs(), first, "no recomputation at revision 10");
-    // A new revision computes again.
     send(&mut worker, orbit_pagerank(PhysicsLaw::Orbit, Some(11)));
     let after = cache.borrow().runs();
     assert_eq!(after.pagerank, first.pagerank * 2);
-    // A reused token over other edges recomputes, never serves the old values.
     let mut moved = orbit_pagerank(PhysicsLaw::Orbit, Some(11));
     moved.inputs.edges.pop();
     send(&mut worker, moved);
     assert_eq!(cache.borrow().runs().pagerank, after.pagerank + first.pagerank);
-    // No revision: uncached, and the cache is not touched.
     let before = cache.borrow().runs();
     send(&mut worker, orbit_pagerank(PhysicsLaw::Orbit, None));
     assert_eq!(cache.borrow().runs(), before);
@@ -392,7 +370,6 @@ fn a_cached_build_makes_the_same_forces_as_an_uncached_one() {
             sim.sync_nodes(positions());
             sim.sync_edges(edges());
             let cache = crate::catalog::ChannelCache::shared();
-            // Twice, so the second build reads the cache.
             let mut forces = crate::catalog::build_force_set(&d);
             if cached {
                 crate::catalog::build_force_set_cached(&d, &cache);

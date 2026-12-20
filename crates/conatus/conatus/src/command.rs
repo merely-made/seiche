@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
@@ -23,12 +17,6 @@ impl CommandId {
     }
 }
 
-/// Structural and tactile operations trusted local systems can defer to a
-/// phase boundary.
-///
-/// This is a runtime-local command vocabulary. Scripts and peers submit
-/// product intents; authorized product code may lower accepted consequences
-/// into these commands.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum BodyCommand {

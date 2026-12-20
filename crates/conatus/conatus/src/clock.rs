@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::{error::Error, fmt};
 
 const ONE_SECOND_US: u128 = 1_000_000;
@@ -25,11 +19,6 @@ impl fmt::Display for ClockError {
 
 impl Error for ClockError {}
 
-/// Drift-free conversion from uneven host time into whole simulation steps.
-///
-/// The accumulator keeps elapsed microseconds multiplied by the tick rate.
-/// This avoids rounding a duration such as 1/60 second to an integer interval.
-/// A step cap defers excess work instead of silently dropping simulation time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FixedClock {
     ticks_per_second: u32,
@@ -65,7 +54,6 @@ impl FixedClock {
         (self.scaled_remainder / ONE_SECOND_US).min(u64::MAX as u128) as u64
     }
 
-    /// Fractional progress toward the next step after any whole-step backlog.
     pub fn interpolation_alpha(&self) -> f32 {
         (self.scaled_remainder % ONE_SECOND_US) as f32 / ONE_SECOND_US as f32
     }
@@ -86,9 +74,6 @@ impl FixedClock {
         }
     }
 
-    /// Explicitly drop accumulated whole steps while retaining the fractional
-    /// interpolation remainder. Useful after an application resumes from a
-    /// deliberate pause; ordinary frame stalls should use deferred catch-up.
     pub fn discard_backlog(&mut self) -> u64 {
         let discarded = self.pending_steps();
         self.scaled_remainder %= ONE_SECOND_US;

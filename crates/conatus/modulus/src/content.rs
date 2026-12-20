@@ -1,12 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Content grids in the brick atlas (Seiche's hunk seams plan, S4): each
-//! content's bricks in atlas rows above a terrain map's, its pointer grid in a
-//! page of a second pointer texture, the pool, shared by its instances.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
@@ -18,59 +9,33 @@ mod pages;
 
 use pages::Pages;
 
-/// Slots in one atlas row.
 const ROW_SLOTS: u32 = ATLAS_SLOTS_X * ATLAS_SLOTS_Z;
 const BRICK_BYTES: usize = BRICK_EDGE.pow(3) as usize;
 
-/// One resident content: its page origin and grid in pointer cells, and its
-/// pointer per grid brick (X fastest, then Y, then Z; 0 for air).
 type Resident = ([u32; 3], [u32; 3], Vec<u32>);
 
-/// Contents keyed by 32 opaque bytes, their bricks in this map's atlas rows
-/// and their pointer grids in the pool.
-///
-/// Slot `s` is atlas index `s - 1`, as in [`crate::BrickMap`]: a map from row
-/// `f` over `n` rows owns slots `f * 256 + 1 ..= (f + n) * 256`, and a terrain
-/// map of `f` rows uses at most slot `f * 256 - 1`, so one atlas texture holds
-/// both. An all-air brick takes no slot and its pointer is 0.
 #[derive(Clone, Debug)]
 pub struct ContentMap {
     projection_revision: BrickProjectionRevision,
     first_row: u32,
     rows: u32,
-    /// Pointer cells a side of the largest page, a power of two.
     page_edge: u32,
-    /// The pool's extent, a power-of-two multiple of `page_edge` a side.
     pool: [u32; 3],
-    /// The pool, X fastest, then Y, then Z.
     pointers: Vec<u32>,
-    /// This map's rows, texel layout as `BrickMap`'s.
     atlas: Vec<u8>,
     resident: BTreeMap<[u8; 32], Resident>,
     pages: Pages,
     free_slots: BTreeSet<u32>,
 }
 
-/// One new content's admission, planned before any write.
 struct Admission<'a> {
     address: [u8; 32],
     grid: [u32; 3],
     edge: u32,
-    /// Each grid brick's bytes, `None` for air, in pointer order.
     bricks: Vec<Option<&'a [u8]>>,
 }
 
 impl ContentMap {
-    /// An empty map of the rows holding `bricks` from `first_row` up, over a
-    /// pool `pool_edge` pointer cells a side cut into pages of `page_edge`.
-    ///
-    /// # Errors
-    ///
-    /// Refuses a page edge that is not a power of two, a pool edge that is
-    /// not `page_edge` times a power of two or exceeds the limits' texture
-    /// edge (`PoolExceeded`); rows past what the limits allow the shared
-    /// atlas, by bytes or texture edge (`RowsExceeded`); buffers that cannot
-    /// be allocated (`AllocationFailed`).
     pub fn with_limits(
         projection_revision: BrickProjectionRevision,
         first_row: u32,
@@ -117,28 +82,6 @@ impl ContentMap {
         })
     }
 
-    /// Make the wanted contents resident, nearest first.
-    ///
-    /// `wanted` is (address, grid in bricks) in priority order; repeats are
-    /// ignored. `brick` answers a grid brick's bytes in Y-Z-X order. Resident
-    /// contents not wanted are evicted. A resident content keeps its page and
-    /// slots; a new one is admitted when a page and its slots are free, and
-    /// otherwise resident contents later in `wanted` are evicted, latest
-    /// first, until it fits. If it would not fit with all of them gone, none
-    /// is evicted and it is skipped: the host draws its mip, then its
-    /// sprite. Everything is decided before any write. An unchanged set is a
-    /// no-op; a changed one must advance the projection revision.
-    ///
-    /// Returns the contents this call made resident, in priority order:
-    /// their pointer boxes and slots need uploading.
-    ///
-    /// # Errors
-    ///
-    /// Refuses, changing nothing: a grid past the page edge on any axis
-    /// (`ContentTooLarge`); a brick the closure does not answer
-    /// (`MissingBrick`, keyed by its grid coordinate) or answers with the
-    /// wrong length (`InvalidBrickLength`); a changed set without an
-    /// advanced revision (`ProjectionNotAdvanced`).
     pub fn retarget<'a>(
         &mut self,
         revision: BrickProjectionRevision,
@@ -175,7 +118,6 @@ impl ContentMap {
             }
             let admission = fetch(*address, *grid, &mut brick)?;
             let need = admission.bricks.iter().flatten().count();
-            // Resident contents later in `wanted`, latest first.
             let later: Vec<_> = wanted[index + 1..]
                 .iter()
                 .rev()
@@ -224,9 +166,6 @@ impl ContentMap {
         Ok(loaded)
     }
 
-    /// Replays a plan [`retarget`](Self::retarget) checked: evicts what
-    /// `keep` leaves out, takes `pages`, and loads `admitted` in priority
-    /// order into the lowest free slots. Nothing here refuses.
     fn apply(
         &mut self,
         keep: &BTreeMap<[u8; 32], usize>,
@@ -269,8 +208,6 @@ impl ContentMap {
         }
     }
 
-    /// A resident content's trace space: content-local voxels from the
-    /// origin, its page as the pointer base.
     pub fn space(&self, address: [u8; 32]) -> Option<BrickTraceSpace> {
         let (page, grid, _) = self.resident.get(&address)?;
         Some(BrickTraceSpace {
@@ -281,16 +218,12 @@ impl ContentMap {
         })
     }
 
-    /// A resident content's pointer per grid brick, X fastest, then Y, then
-    /// Z; 0 for air.
     pub fn slots(&self, address: [u8; 32]) -> Option<&[u32]> {
         self.resident
             .get(&address)
             .map(|(_, _, pointers)| &pointers[..])
     }
 
-    /// A content-local voxel's material, read as `brick_material_at` reads
-    /// the textures; 0 outside the grid or for a content not resident.
     pub fn material_at(&self, address: [u8; 32], voxel: [i32; 3]) -> u8 {
         let Some(space) = self.space(address) else {
             return 0;
@@ -325,12 +258,10 @@ impl ContentMap {
         self.pool
     }
 
-    /// This map's rows of the shared atlas, texel layout as `BrickMap`'s.
     pub fn atlas(&self) -> &[u8] {
         &self.atlas
     }
 
-    /// This map's rows' extent in texels.
     pub const fn atlas_extent(&self) -> [u32; 3] {
         [
             ATLAS_SLOTS_X * BRICK_EDGE,
@@ -339,7 +270,6 @@ impl ContentMap {
         ]
     }
 
-    /// Where this map's rows start in the shared atlas texture.
     pub const fn atlas_origin(&self) -> [u32; 3] {
         [0, self.first_row * BRICK_EDGE, 0]
     }
@@ -348,8 +278,6 @@ impl ContentMap {
         self.projection_revision
     }
 
-    /// `slot`'s atlas bytes in Z-Y-X order, X contiguous, for a slot this map
-    /// owns.
     pub fn slot_texels(&self, slot: u32) -> Option<Vec<u8>> {
         let origin = self.slot_origin(slot)?;
         let mut out = Vec::with_capacity(BRICK_BYTES);
@@ -363,7 +291,6 @@ impl ContentMap {
         Some(out)
     }
 
-    /// A slot's texel origin in the shared atlas, for a slot this map owns.
     fn slot_origin(&self, slot: u32) -> Option<[u32; 3]> {
         let first = self.first_row * ROW_SLOTS + 1;
         if slot < first || slot >= first + self.rows * ROW_SLOTS {
@@ -376,7 +303,6 @@ impl ContentMap {
         Some([x * BRICK_EDGE, y * BRICK_EDGE, z * BRICK_EDGE])
     }
 
-    /// A shared-atlas texel in this map's rows.
     fn texel(&self, at: [u32; 3]) -> Option<u8> {
         let y = at[1].checked_sub(self.first_row * BRICK_EDGE)?;
         let [width, height, _] = self.atlas_extent();
@@ -418,7 +344,6 @@ impl ContentMap {
     }
 }
 
-/// A new content's bricks, fetched and checked, in pointer order.
 fn fetch<'a>(
     address: [u8; 32],
     grid: [u32; 3],

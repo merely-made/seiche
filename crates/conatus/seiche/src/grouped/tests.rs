@@ -1,24 +1,10 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The grouped combinator's receipts: built from energy terms it passes G1's
-//! descent and reciprocity instruments, and the full-force spread (F9's
-//! rejected option) fails reciprocity on groups of unequal size, in the same
-//! run, with equal groups as the control on why.
-
 use super::*;
 use crate::instruments::{Probe, Vector, balance, read};
 use crate::laws::Rng;
 use crate::{BarnesHutConfig, BarnesHutRepulsion, Boundary, EdgeSpring, NodeExclusion};
 
-/// A fixture's keys, edges and groups.
 type Fixture = (Vec<NodeKey>, Vec<(NodeKey, NodeKey)>, Vec<(NodeKey, u32)>);
 
-/// Forty nodes in five groups of 3, 5, 8, 10 and 14, joined by a seeded
-/// tree and twenty chords, so edges run within and across groups.
 fn fixture(sizes: &[usize]) -> Fixture {
     let n: usize = sizes.iter().sum();
     let keys: Vec<NodeKey> = (0..n).map(NodeKey::new).collect();
@@ -48,8 +34,6 @@ fn fixture(sizes: &[usize]) -> Fixture {
     (keys, edges, groups)
 }
 
-/// Charge's repulsion between groups at weight 16 (F71), Springs within
-/// each.
 fn charge_between_springs_within(
     groups: &[(NodeKey, u32)],
     edges: &[(NodeKey, NodeKey)],
@@ -110,10 +94,6 @@ fn the_partition_masks_edges_and_builds_the_groups_graph() {
     );
 }
 
-/// Weight share: every term agrees with its declared class (E) by G1's
-/// instruments, the outer charge read on the exact rung (θ 0) with θ 0.5
-/// printed beside it (F16). Full force: the outer term's forces no longer
-/// sum to zero on groups of unequal size, and do on equal ones.
 #[test]
 fn weight_share_passes_descent_and_reciprocity_and_full_force_fails_on_unequal_groups() {
     let (keys, edges, groups) = fixture(&[3, 5, 8, 10, 14]);
@@ -185,8 +165,6 @@ fn weight_share_passes_descent_and_reciprocity_and_full_force_fails_on_unequal_g
     assert!(worst <= crate::instruments::tolerance::BALANCE);
 }
 
-/// The mask: an inner law sees only its group, so a pair split across two
-/// groups feels no inner repulsion, and two members of one group do.
 #[test]
 fn the_inner_law_acts_only_within_a_group() {
     let keys: Vec<NodeKey> = (0..3).map(NodeKey::new).collect();

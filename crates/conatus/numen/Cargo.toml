@@ -11,24 +11,15 @@ categories = ["data-structures", "science"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-# Field / coupling identities are federatable UUIDs.
 uuid = { version = "1", features = ["serde"] }
-# Field, coupling and edge-path definitions (moved from this crate, D49).
 fieldbook = { git = "https://github.com/merely-made/eidetic.git", branch = "main" }
-# Optional authoring and tensor-lowering backends. The default path remains
-# serde/UUID data plus the analytic evaluator; neither Burn nor Rhai reaches a
-# portable consumer unless it selects the corresponding feature.
 burn = { version = "=0.23.0-pre.3", default-features = false, features = ["std"], optional = true }
 burn-wgpu = { version = "=0.23.0-pre.3", default-features = false, features = ["std", "autotune"], optional = true }
 rhai = { version = "1.20", default-features = false, features = ["std"], optional = true }
 
-# v4 (random) is native-only; WASM hosts mint ids via `from_uuid` with a
-# host-supplied UUID (no OS randomness on wasm32-unknown-unknown).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 uuid = { version = "1", features = ["v4"] }
 
-# Burn reaches getrandom on wasm. This target-only dependency switches on its
-# supported browser backend when a host explicitly enables Burn lowering.
 [target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
 getrandom = { version = "0.4", features = ["wasm_js"], optional = true }
 uuid = { version = "1", default-features = false, features = ["js"] }

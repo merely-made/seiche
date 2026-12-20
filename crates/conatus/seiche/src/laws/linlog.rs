@@ -1,34 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Energy: ForceAtlas2's force model, with LinLog as a tuning.
-//!
-//! Attraction along edges grows as `a·dᵉ` and repulsion between every pair
-//! falls as `r/d`, weighted by `(deg_i + 1)(deg_j + 1)` so hubs push
-//! everything away and sit central. In the (a, r) notation of Jacomy et al.
-//! (ForceAtlas2, *PLoS ONE* 9(6), 2014) the default is ForceAtlas2's
-//! (1, −1): attraction linear in distance, which they place between
-//! Fruchterman–Reingold's (2, −1) and Noack's LinLog. LinLog is (0, −1): its
-//! *energy* is linear in distance, so its attractive force is constant, and
-//! its optimal layouts relax modularity clusterings (Noack, *Phys. Rev. E*
-//! 79, 2009). [`LinLogForce::attraction_exponent`] `0.0` is that tuning.
-//! Either way the settled distance between two groups grows as fewer edges
-//! join them, so communities come out as separated islands where a
-//! spring-electrical layout smears them.
-//!
-//! The law id stays `energy.linlog` for saved scenes (ruled 2026-10-02, F7:
-//! "Keep (1, −1), relabel ForceAtlas2").
-//!
-//! The defaults are a retune (ruled 2026-10-04, "Repulsion 6,000, centring
-//! 0.2"): components settle about `√(r·ΣW/g)` apart, which at the first
-//! tuning (60,000 and 0.02) put the P2 fixture's two islands near 9,600 units
-//! apart, past what any view could frame. Now they settle about 940 apart with
-//! edges near Springs' rest length, and still twice as separated, for their
-//! size, as Springs leaves them.
-
 #[cfg(feature = "engine")]
 use rapier2d::prelude::*;
 #[cfg(not(feature = "engine"))]
@@ -43,25 +12,13 @@ use super::{degrees};
 #[cfg(feature = "engine")]
 use super::{node_positions};
 
-/// ForceAtlas2's attraction and repulsion, degree-weighted by default, with
-/// the attraction exponent a parameter (LinLog at `0.0`).
 #[derive(Clone, Copy, Debug)]
 pub struct LinLogForce {
-    /// Attraction along an edge at unit distance: the pull is
-    /// `attraction · d^attraction_exponent`.
     pub attraction: f32,
-    /// How the pull grows with distance: `1.0` is ForceAtlas2's linear
-    /// attraction (the default), `0.0` LinLog's constant one.
     pub attraction_exponent: f32,
-    /// Repulsion at unit distance between any two bodies.
     pub repulsion: f32,
-    /// Weight repulsion and centring by `deg + 1` per side — ForceAtlas2's
-    /// hub term. Off, every pair repels alike.
     pub degree_weighted: bool,
-    /// Distance floor for the repulsion.
     pub min_distance: f32,
-    /// Centring toward the origin, per unit distance and weight, so
-    /// disconnected pieces stay bounded; it sets how far apart they settle.
     pub gravity: f32,
 }
 
@@ -89,7 +46,6 @@ impl Force for LinLogForce {
             .enumerate()
             .map(|(i, (key, _, _))| (*key, i))
             .collect();
-        // Repulsion between all pairs: r · w_i · w_j / d, along the separation.
         for i in 0..nodes.len() {
             let w_i = if self.degree_weighted {
                 (degree.get(&nodes[i].0).copied().unwrap_or(0) + 1) as f32
@@ -108,11 +64,8 @@ impl Force for LinLogForce {
                 forces[i] += push;
                 forces[j] -= push;
             }
-            // Gravity toward the origin, proportional to distance and degree.
             forces[i] -= nodes[i].2 * (self.gravity * w_i);
         }
-        // Attraction along edges, `a·dᵉ`: at the default exponent 1 the
-        // factor `d^0` is exactly one, so the pull is `delta · a` as before.
         for &(a, b) in ctx.edges {
             let (Some(&i), Some(&j)) = (index.get(&a), index.get(&b)) else {
                 continue;
@@ -138,7 +91,6 @@ impl Force for LinLogForce {
 }
 
 impl LinLogForce {
-    /// Each node's weight, `deg + 1` when degree-weighted, else one.
     fn weights(&self, layout: &Layout<'_>) -> Vec<f64> {
         let degree = degrees(layout.edges);
         layout
@@ -156,8 +108,6 @@ impl LinLogForce {
 }
 
 impl Declared for LinLogForce {
-    /// The repulsion and the attraction at contact (F80) and the centring
-    /// at the unit length, each at unit degree weight.
     fn scale(&self, term: usize) -> Option<crate::scale::Scale> {
         match term {
             0 => Some(crate::scale::Scale {
@@ -240,8 +190,6 @@ impl Declared for LinLogForce {
         Some(Box::new(only))
     }
 
-    /// Repulsion `−r·wᵢwⱼ·ln d` (floored), attraction `a·d^(e+1)/(e+1)` per
-    /// edge, centring `(g·wᵢ/2)|x|²`.
     fn energy(&self, term: usize, layout: &Layout<'_>) -> Option<f64> {
         let w = self.weights(layout);
         match term {
@@ -290,8 +238,6 @@ mod tests {
     use crate::{Boundary, EdgeSpring, NodeExclusion, NodeKey, Simulation};
     use euclid::default::Point2D;
 
-    /// Two triangles joined by a single edge, seeded interleaved so the law
-    /// has to separate them.
     fn two_cliques() -> (Vec<NodeKey>, Vec<(NodeKey, NodeKey)>) {
         let keys: Vec<NodeKey> = (0..6).map(NodeKey::new).collect();
         let mut edges = vec![];
@@ -335,8 +281,6 @@ mod tests {
         gap.length() / spread.max(1.0)
     }
 
-    /// The law's claim: two cliques joined by one edge separate further,
-    /// relative to their own size, under Energy than under Springs.
     #[test]
     fn communities_separate_further_than_under_springs() {
         let energy = settle(vec![Box::new(LinLogForce::default())]);
@@ -351,8 +295,6 @@ mod tests {
         );
     }
 
-    /// LinLog proper, the attraction exponent at `0`, is a tuning of the same
-    /// law: it settles the same fixture to a finite picture.
     #[test]
     fn linlog_proper_runs_as_a_tuning() {
         let linlog = settle(vec![Box::new(LinLogForce {
@@ -367,14 +309,11 @@ mod tests {
         );
     }
 
-    /// The P2 fixture's topology (graphshell's reference host): nodes 0-4 and
-    /// 5-10 are its two components, joined by these ten relations.
     const FIXTURE_PAIRS: [(usize, usize); 10] = [
         (0, 1), (0, 2), (3, 0), (3, 2), (4, 3),
         (5, 6), (5, 7), (6, 8), (9, 5), (10, 9),
     ];
 
-    /// The fixture seeded on a Spiral-sized phyllotaxis under `forces`.
     fn fixture(forces: Vec<Box<dyn Force>>) -> (Simulation, Vec<NodeKey>) {
         let keys: Vec<NodeKey> = (0..11).map(NodeKey::new).collect();
         let mut sim = Simulation::new();
@@ -393,7 +332,6 @@ mod tests {
             .collect()
     }
 
-    /// The two components' centroids, and the nodes' mean distance from them.
     fn islands(at: &[Vector]) -> ([Vector; 2], f32) {
         let island = |i: usize| usize::from(i >= 5);
         let mut c = [Vector::ZERO; 2];
@@ -409,7 +347,6 @@ mod tests {
         (c, radius)
     }
 
-    /// How far apart the islands sit for their size, after 60 s.
     fn fixture_ratio(forces: Vec<Box<dyn Force>>) -> f32 {
         let (mut sim, keys) = fixture(forces);
         for _ in 0..3600 {
@@ -427,10 +364,6 @@ mod tests {
         ]
     }
 
-    /// The law's claim on the P2 fixture's topology at the retuned defaults
-    /// (ruled 2026-10-04, "Repulsion 6,000, centring 0.2"): its islands sit
-    /// further apart, for their size, than Springs leaves them, by the same
-    /// factor the two-cliques claim asks. Energy as the catalog builds it.
     #[test]
     fn the_fixture_islands_separate_further_than_under_springs() {
         let energy = fixture_ratio(vec![
@@ -445,10 +378,6 @@ mod tests {
         );
     }
 
-    /// Diagnostic (energy-frame lane, 2026-10-03): the fixture over 60 s
-    /// under Springs, under Energy at its defaults and at the first tuning's
-    /// candidates, and under Orbit. Prints extent, island separation, edge
-    /// length, overlaps, and the zoom the tree page's 982 x 627 canvas needs.
     #[test]
     #[ignore = "diagnostic: prints the scale readings"]
     fn diag_energy_scale_on_the_p2_fixture() {
@@ -498,7 +427,6 @@ mod tests {
         };
         run("springs", springs());
         let d = LinLogForce::default();
-        // The first tuning, which the 2026-10-04 retune replaced.
         let first = LinLogForce {
             repulsion: 60_000.0,
             gravity: 0.02,
@@ -519,17 +447,12 @@ mod tests {
             ("first, r 6000, g 0.6", LinLogForce { repulsion: 6_000.0, gravity: 0.6, ..first }),
         ] {
             run(label, vec![Box::new(NodeExclusion::default()), Box::new(law)]);
-            // The law's own claim at this tuning: the two-cliques ratio.
             println!(
                 "  two cliques: {:.2} (Springs {:.2})",
                 settle(vec![Box::new(law)]),
                 settle(springs()),
             );
         }
-        // Orbit's first build beside it (2026-10-03, before its retune):
-        // masses by degree + 1, damping cancelled along the whole velocity,
-        // with and without the default exclusion. Orbit's own lane keeps the
-        // retuned set's readings.
         let mut degree = [1.0f32; 11];
         for &(a, b) in &FIXTURE_PAIRS {
             degree[a] += 1.0;

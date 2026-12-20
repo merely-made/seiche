@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Integration tests for the scene / fluid / field / emitter tiers — the cross-module behaviour
-//! that exercises [`Simulation`] as a whole (intangible vs tangible bodies, gravity-while-nodes-
-//! float, fluid displacement, vortex swirl, bounded emitter counts). Split from `lib.rs` alongside
-//! the tiers they cover.
-
 use crate::NodeKey;
 use euclid::default::Point2D;
 
@@ -19,8 +8,6 @@ fn scene_body_is_intangible_to_nodes_and_ignored_by_forces() {
     let mut sim = Simulation::new();
     let node = NodeKey::new(0);
     sim.sync_nodes([(node, Point2D::new(0.0, 0.0))]);
-    // A scene body overlapping the node (centers 5px apart, radii sum 36) — a hard
-    // collision would shove the node off the origin.
     let id = sim.add_scene_body(
         NodeCollider::Ball {
             radius: NODE_BODY_RADIUS,
@@ -36,8 +23,6 @@ fn scene_body_is_intangible_to_nodes_and_ignored_by_forces() {
     );
     assert_eq!(sim.scene_bodies().count(), 1);
 
-    // No forces registered, so the node only moves if the scene body collides with
-    // it. Under the default groups it is intangible: tick and the node stays put.
     for _ in 0..60 {
         sim.tick(1.0 / 60.0);
     }
@@ -47,7 +32,6 @@ fn scene_body_is_intangible_to_nodes_and_ignored_by_forces() {
         "an intangible scene body must not push the node off the origin (was {p:?})",
     );
 
-    // Clearing the scene leaves the node untouched; a stale remove is a no-op.
     sim.clear_scene();
     assert_eq!(sim.scene_body_count(), 0);
     assert_eq!(sim.body_count(), 1);
@@ -67,7 +51,6 @@ fn node_tangibility_toggles_scene_collision() {
         (0.0, 0.0),
     );
 
-    // Intangible (default): the overlapping scene body never pushes the node.
     for _ in 0..60 {
         sim.tick(1.0 / 60.0);
     }
@@ -77,8 +60,6 @@ fn node_tangibility_toggles_scene_collision() {
         "intangible: node not pushed (was {intangible:?})"
     );
 
-    // Flip the node tangible: now the overlapping scene body's hard collision shoves it
-    // off the origin (away from the body at +x, so toward -x).
     sim.set_nodes_tangible(true);
     for _ in 0..60 {
         sim.tick(1.0 / 60.0);
@@ -114,7 +95,6 @@ fn load_scene_falls_under_gravity_while_nodes_float() {
         "gravity pulled the falling balls down"
     );
 
-    // The node carries gravity_scale(0), so scene gravity never drags the graph down.
     let np = sim.position_of(node).expect("node has a position");
     assert!(
         np.y.abs() < 5.0,
@@ -126,7 +106,6 @@ fn load_scene_falls_under_gravity_while_nodes_float() {
 fn tangible_node_displaces_the_fluid_pool() {
     use crate::{Basin, FluidParams};
     use euclid::default::Vector2D;
-    // A node at the origin with a fluid block sitting on it (gravity off, so it stays put).
     let mut sim = Simulation::new();
     let node = NodeKey::new(0);
     sim.sync_nodes([(node, Point2D::new(0.0, 0.0))]);
@@ -141,7 +120,6 @@ fn tangible_node_displaces_the_fluid_pool() {
     };
     sim.load_fluid(params, basin, Point2D::new(-30.0, -30.0), 5, 5, 14.0);
 
-    // Intangible (default): the node does not push the fluid — a particle can sit near the origin.
     for _ in 0..8 {
         sim.tick(1.0 / 60.0);
     }
@@ -150,7 +128,6 @@ fn tangible_node_displaces_the_fluid_pool() {
         .map(|p| p.to_vector().length())
         .fold(f32::INFINITY, f32::min);
 
-    // Tangible: the node now displaces the pool — the nearest particle is pushed out to ~its radius.
     sim.set_nodes_tangible(true);
     for _ in 0..8 {
         sim.tick(1.0 / 60.0);
@@ -173,7 +150,6 @@ fn tangible_node_displaces_the_fluid_pool() {
 #[test]
 fn vortex_field_swirls_scene_bodies() {
     use crate::SceneField;
-    // A loose scene ball on the +x axis; a counter-clockwise vortex at the origin.
     let mut sim = Simulation::new();
     sim.add_scene_body(
         NodeCollider::Ball { radius: 14.0 },
@@ -193,7 +169,6 @@ fn vortex_field_swirls_scene_bodies() {
     for _ in 0..60 {
         sim.tick(1.0 / 60.0);
     }
-    // A CCW vortex pushes a body on the +x axis toward +y.
     let p = sim
         .scene_bodies()
         .next()
@@ -204,7 +179,6 @@ fn vortex_field_swirls_scene_bodies() {
         "CCW vortex swirled the body toward +y (was at +x): {p:?}"
     );
 
-    // Clearing the scene drops the field too.
     sim.clear_scene();
     assert!(
         !sim.wants_continuous_tick(),
@@ -232,8 +206,6 @@ fn emitter_spawns_then_reaps_to_a_bounded_count() {
         "an emitter keeps the actor ticking"
     );
 
-    // After more than one lifetime, spawning (~30/s) and reaping (age > 0.5s) balance near
-    // rate*lifetime (~15) — a bounded steady count, not unbounded growth.
     for _ in 0..90 {
         sim.tick(1.0 / 60.0);
     }
@@ -243,7 +215,6 @@ fn emitter_spawns_then_reaps_to_a_bounded_count() {
         "emitter holds a bounded steady count (was {steady})"
     );
 
-    // Clearing the emitters removes the bodies it spawned.
     sim.clear_emitters();
     assert_eq!(
         sim.scene_body_count(),
@@ -256,7 +227,6 @@ fn emitter_spawns_then_reaps_to_a_bounded_count() {
 #[test]
 fn scene_prop_carries_its_sprite_handle_through_to_the_view() {
     use crate::{SceneBodySpec, SceneSpec};
-    // One prop wears a sprite, the other does not; the handle must ride through to the paint view.
     let spec = SceneSpec {
         bodies: vec![
             SceneBodySpec::dynamic(NodeCollider::Square { half: 20.0 }, (0.0, 0.0)).sprite("crate"),
@@ -270,7 +240,6 @@ fn scene_prop_carries_its_sprite_handle_through_to_the_view() {
     let mut sim = Simulation::new();
     sim.load_scene(&spec);
     let sprites: Vec<Option<String>> = sim.scene_bodies().map(|b| b.sprite).collect();
-    // Order is unspecified (a HashMap), so check the multiset: exactly one "crate", one bare.
     assert_eq!(
         sprites
             .iter()
@@ -285,7 +254,6 @@ fn scene_prop_carries_its_sprite_handle_through_to_the_view() {
         "the other carries none"
     );
 
-    // Clearing drops the sprite mapping (no leak into the next scene).
     sim.clear_scene();
     assert_eq!(sim.scene_bodies().count(), 0);
     assert!(

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
@@ -113,8 +107,6 @@ pub struct StepUpdate {
     pub removed: Vec<BodyId>,
     pub voxel_changes: Vec<VoxelChange>,
     pub interactions: Vec<InteractionEvent>,
-    /// Joints that went with a despawned body since the last step, in id
-    /// order. A removed joint reports through its command's effect instead.
     pub removed_joints: Vec<JointId>,
 }
 
@@ -173,10 +165,6 @@ impl Slot {
     }
 }
 
-/// A host-neutral 3D tactile world.
-///
-/// The backend is deliberately private. Callers retain Conatus ids, arrays,
-/// descriptors, and frame changes instead of backend handles.
 pub struct BodyWorld {
     backend: RapierBodyBackend,
     slots: Vec<Slot>,
@@ -188,7 +176,6 @@ pub struct BodyWorld {
     pending_voxel_changes: Vec<VoxelChange>,
     active_interactions: BTreeSet<InteractionKey>,
     pending_events: Vec<InteractionEvent>,
-    /// Bodies whose colliders queries may not see yet (ruling 352).
     query_stale: BTreeSet<BodyId>,
     joints: joints::JointTable,
 }
@@ -230,8 +217,6 @@ fn validate_body(desc: &BodyDesc) -> Result<(), BodyError> {
     Ok(())
 }
 
-/// Mass finite and positive; centre and tensor finite; the tensor positive
-/// semi-definite by its principal minors, each at least `-1e-6 × trace²`.
 fn validate_mass(mass: MassProperties) -> Result<(), &'static str> {
     if !mass.mass.is_finite() || mass.mass <= 0.0 {
         return Err("mass must be finite and positive");
@@ -357,7 +342,6 @@ fn validate_shape(shape: &ColliderShape) -> Result<(), &'static str> {
             positive(*radius, "cylinder radius")
         },
         ColliderShape::VoxelGrid { cell_size, .. } => positive3(*cell_size, "voxel cell size"),
-        // Its table entry was validated when inserted; the world checks the id.
         ColliderShape::Shared { .. } => Ok(()),
     }
 }

@@ -1,20 +1,9 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! `BrickMap::trace` through modulus's public surface alone. The crate's own
-//! `traversal_tests` measure the same walk against an exact one, with the
-//! walk it replaced as their positive control.
-
 use std::collections::BTreeMap;
 
 use modulus::{
     AtlasLimits, BRICK_EDGE, BrickHit, BrickKey, BrickMap, BrickProjectionRevision, BrickTrace,
 };
 
-/// A map of `keys` over a pointer volume `extent` bricks wide from the
-/// lowest key, each voxel filled by `fill` from its world coordinates.
 fn map(keys: &[BrickKey], extent: [u32; 3], fill: impl Fn([i32; 3]) -> u8) -> BrickMap {
     let edge = BRICK_EDGE as i32;
     let bricks: BTreeMap<BrickKey, Vec<u8>> = keys
@@ -70,8 +59,6 @@ fn a_walk_that_steps_into_a_voxel_reports_the_face_it_came_through() {
 #[test]
 fn air_a_miss_and_the_far_cut_are_clear() {
     let map = map(&[[0, 0, 0]], [1, 1, 1], |[x, ..]| u8::from(x >= 4) * 9);
-    // Over the top of the volume, through its air half and out the side,
-    // and short of the solid half by the far cut.
     assert_eq!(
         map.trace([-50.0, 20.0, 4.5], [1.0, 0.0, 0.0], 1_000.0),
         BrickTrace::Clear
@@ -88,8 +75,6 @@ fn air_a_miss_and_the_far_cut_are_clear() {
 
 #[test]
 fn a_walk_past_its_budget_is_exhausted_not_clear() {
-    // 1,600 voxels of air, then one solid brick: more cells than the
-    // shader's 1,024 from the near end, fewer from the middle.
     let map = map(&[[0, 0, 0], [200, 0, 0]], [201, 1, 1], |[x, ..]| {
         u8::from(x >= 1_600) * 3
     });
@@ -106,8 +91,6 @@ fn a_walk_past_its_budget_is_exhausted_not_clear() {
 
 #[test]
 fn every_hit_is_a_voxel_the_map_holds() {
-    // Rolling ground over 4 by 2 by 4 bricks, and a fan of rays onto it
-    // from every side and from inside.
     let keys: Vec<BrickKey> = (0..4)
         .flat_map(|x| (0..2).flat_map(move |y| (0..4).map(move |z| [x, y, z])))
         .collect();
@@ -135,9 +118,6 @@ fn every_hit_is_a_voxel_the_map_holds() {
 
 #[test]
 fn raising_the_volume_s_top_moves_no_hit() {
-    // Flat ground whose top layer is y = 1, 16 bricks square, under one,
-    // two and three layers of pointer volume, seen as Isometry's board sees
-    // its ground: along its dimetric forward, from about 1,380 units back.
     let keys: Vec<BrickKey> = (0..16)
         .flat_map(|x| (0..16).map(move |z| [x, 0, z]))
         .collect();
@@ -163,11 +143,6 @@ fn raising_the_volume_s_top_moves_no_hit() {
 
 #[test]
 fn a_path_through_the_volume_shorter_than_the_start_offset_is_clear() {
-    // A solid brick, and rays down and across its top edge at x = 8: one
-    // cuts the corner for 7e-5, less than the walk's 1e-4 start offset,
-    // and misses; one cuts it for 0.35 and hits the corner voxel. Clamping
-    // the first voxel into the volume would otherwise turn the first into
-    // a hit.
     let map = map(&[[0, 0, 0]], [1, 1, 1], |_| 5);
     let half = std::f32::consts::FRAC_1_SQRT_2;
     let across = |inset: f32| map.trace([-2.0 - inset, 18.0, 4.5], [half, -half, 0.0], 100.0);
@@ -178,11 +153,6 @@ fn a_path_through_the_volume_shorter_than_the_start_offset_is_clear() {
 
 #[test]
 fn a_far_entry_through_a_side_face_starts_inside_the_volume() {
-    // An eye 5,000 units off along x enters the brick's x = 8 face at
-    // t = 4,992, where f32 cannot hold the 1e-4 start offset, so the start
-    // point lands on the face itself. The first voxel is clamped back
-    // inside: the hit is that voxel with the default normal, as the exact
-    // walk has it, rather than a step in through the face.
     let map = map(&[[0, 0, 0]], [1, 1, 1], |_| 6);
     let (eye, direction) = ([5_000.0f32, 4.5, 3.5], [-1.0f32, 0.0, 0.0]);
     let start_t = 4_992.0f32 + 0.0001;

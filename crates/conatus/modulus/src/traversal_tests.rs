@@ -1,20 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The shared traversal measured against an exact walk of the same rays.
-//!
-//! [`BrickMap::trace`] is `brick_dda.wgsl` in f32 on the CPU. Beside it,
-//! [`accumulated`] is the walk the shader replaced on 2026-09-27, which
-//! added `1 / |direction|` to each crossing per step, kept as the positive
-//! control; [`exact`] walks the same f32 ray in f64 with every crossing
-//! taken afresh from the eye, and records how near each ray came to a tie.
-//! The rays are Isometry's board frame (its probe's camera, rebuilt bit for
-//! bit, over the probe's box with zero to two spare layers of headroom) and
-//! a seeded spread of boxes and rays from near the origin to 240,000 voxels
-//! out.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
@@ -33,33 +16,21 @@ use scenes::{
     stress_scenes,
 };
 
-/// A ray whose walks disagree within this many f32 ulps of a tie is at
-/// f32's resolution: a crossing taken afresh from the eye rounds twice, a
-/// subtraction and a division, each within an ulp of the crossing, so two
-/// crossings closer than three ulps can come out in either order.
 const TIE: f64 = 3.0;
 
-/// The closest-call bands a tally sorts disagreements into, in ulps.
 const BANDS: [f64; 6] = [1.0, 2.0, 3.0, 4.0, 8.0, 16.0];
 
-/// What a pixel shows: the voxel, its material and the face entered by.
 fn landing(hit: Option<BrickHit>) -> Option<([i32; 3], u8, [f32; 3])> {
     hit.map(|hit| (hit.voxel, hit.material, hit.normal))
 }
 
-/// One walk's hits against the exact walk's, over a set of rays.
 #[derive(Debug, Default)]
 struct Tally {
     rays: usize,
-    /// Unlike the exact walk, on a ray within [`TIE`] ulps of a tie.
     ties: usize,
-    /// Unlike the exact walk, on a ray that never came within [`TIE`].
     faults: usize,
-    /// Rays whose exact walk ran out of budget, left out of the count.
     exhausted: usize,
-    /// The widest closest call among the faults, in ulps.
     widest: f64,
-    /// Disagreements by closest call: under each of [`BANDS`], then over.
     bands: [usize; 7],
 }
 
@@ -80,17 +51,12 @@ impl Tally {
     }
 }
 
-/// Which walk a tally reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Walk {
-    /// [`BrickMap::trace`], the shader's walk.
     Shader,
-    /// [`accumulated`], the positive control.
     Accumulated,
 }
 
-/// One ray walked three ways: by the shader, by the accumulated walk it
-/// replaced, and exactly.
 struct Walked {
     shader: BrickTrace,
     accumulated: Option<BrickHit>,
@@ -98,7 +64,6 @@ struct Walked {
 }
 
 impl Walked {
-    /// What the pixel shows by `walk`; a spent budget draws as a miss.
     fn by(&self, walk: Walk) -> Option<BrickHit> {
         match (walk, self.shader) {
             (Walk::Shader, BrickTrace::Hit(hit)) => Some(hit),
@@ -108,7 +73,6 @@ impl Walked {
     }
 }
 
-/// Every ray into `map`, walked three ways.
 fn walks(map: &BrickMap, far: f32, rays: &[Ray]) -> Vec<Walked> {
     let space = BrickTraceSpace::from_map(map);
     let material = |voxel| brick_material_at(map, voxel);
@@ -121,19 +85,16 @@ fn walks(map: &BrickMap, far: f32, rays: &[Ray]) -> Vec<Walked> {
         .collect()
 }
 
-/// The board's `texels` at headroom 0, 1 and 2.
 fn board(texels: &[(u32, u32)]) -> [Vec<Walked>; 3] {
     let rays: Vec<Ray> = texels.iter().map(|&(px, py)| board_ray(px, py)).collect();
     [0, 1, 2].map(|headroom| walks(&board_map(headroom), BOARD_FAR, &rays))
 }
 
-/// [`board_sample`], walked once for every test that reads it.
 fn sampled() -> &'static [Vec<Walked>; 3] {
     static SAMPLE: OnceLock<[Vec<Walked>; 3]> = OnceLock::new();
     SAMPLE.get_or_init(|| board(&board_sample()))
 }
 
-/// The seeded spread, three boxes a reach.
 fn spread() -> Vec<Walked> {
     stress_scenes(3, 512)
         .iter()
@@ -141,7 +102,6 @@ fn spread() -> Vec<Walked> {
         .collect()
 }
 
-/// How many rays one walk lands differently under two headrooms.
 fn moved(a: &[Walked], b: &[Walked], walk: Walk) -> usize {
     a.iter()
         .zip(b)
@@ -159,8 +119,6 @@ fn tally(walked: &[Walked], walk: Walk) -> Tally {
 
 #[test]
 fn the_board_rays_are_the_probe_s_bit_for_bit() {
-    // Isometry's probe logged these f32 eyes for the first banded texel of
-    // column 445 and the one three rows below it.
     let probe: [((u32, u32), [f64; 3]); 2] = [
         (
             (445, 153),
@@ -201,10 +159,6 @@ fn the_exact_walk_does_not_depend_on_the_headroom() {
 
 #[test]
 fn the_probe_s_texel_lands_on_the_exact_voxel_at_any_headroom() {
-    // Texel (445, 153). The accumulated walk lands on (-619, 1, -640) at
-    // headroom 0 and one voxel over in x at headroom 1, as the probe saw;
-    // the shader's walk and the exact walk land on (-619, 1, -640) whatever
-    // the box.
     let exact_voxel = Some([-619, 1, -640]);
     let walked = board(&[(445, 153)]);
     let voxel = |headroom: usize, walk| walked[headroom][0].by(walk).map(|hit| hit.voxel);
@@ -219,8 +173,6 @@ fn the_probe_s_texel_lands_on_the_exact_voxel_at_any_headroom() {
 #[test]
 fn headroom_no_longer_moves_a_texel() {
     let [zero, one, two] = sampled();
-    // The positive control: the accumulated walk moves the probe's own 330
-    // texels at one spare layer and 660 at two.
     let control = Walk::Accumulated;
     assert_eq!(
         (moved(zero, one, control), moved(zero, two, control)),
@@ -257,8 +209,6 @@ fn the_shader_s_walk_leaves_the_exact_walk_only_at_ties() {
     }
 }
 
-/// The whole frame and a wider spread, run by hand in release:
-/// `cargo test -p modulus --release -- --ignored --nocapture receipt`.
 #[test]
 #[ignore = "a receipt run by hand"]
 fn receipt() {

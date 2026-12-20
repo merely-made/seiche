@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Joints (Seiche's hunk seams plan, S2) over seeded draws: groups of 2 to 8
-//! dynamic boxes joined on shared faces or corners, dropped onto a fixed
-//! slab, 600 steps at 60 Hz, cell size 1.
-
 use conatus::{
     BodyCommand, BodyDesc, BodyError, BodyId, BodyState, BodyWorld, ColliderDesc, ColliderShape,
     CommandEffect, Engine, EngineConfig, Interaction, InteractionState, JointDesc, JointId,
@@ -19,11 +9,7 @@ const DT: f32 = 1.0 / 60.0;
 const STEPS: usize = 600;
 const SLACK: f32 = 1.0 / 16.0;
 const ANGLE: f32 = 2.0 * std::f32::consts::PI / 180.0;
-/// The plan's bounds hold from here on: the drop has landed and settled.
 const SETTLED: usize = 150;
-/// The bounds through the landing's impact, from the measurement in the
-/// seams plan's Findings (2026-12-09): Rapier's impulse joints open by up
-/// to 0.093 cell and 10.5 degrees there at any solver iteration count tried.
 const IMPACT_SLACK: f32 = 1.0 / 6.0;
 const IMPACT_ANGLE: f32 = 14.0 * std::f32::consts::PI / 180.0;
 
@@ -92,12 +78,10 @@ fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-/// The angle of the rotation `q`.
 fn angle(q: Quat) -> f32 {
     2.0 * q[3].abs().min(1.0).acos()
 }
 
-/// A quarter or half turn about a drawn axis, or none: the hinge's x axis.
 fn axis_turn(choice: u64) -> Quat {
     let h = std::f32::consts::FRAC_1_SQRT_2;
     match choice % 6 {
@@ -113,13 +97,10 @@ fn axis_turn(choice: u64) -> Quat {
 struct Group {
     world: BodyWorld,
     bodies: Vec<BodyId>,
-    /// Each box's mass at density 1.
     masses: Vec<f32>,
     joints: Vec<(JointId, JointDesc, Transform)>,
 }
 
-/// A drawn group: boxes side by side along drawn directions, each joined to
-/// the one before at its shared face's centre or a corner of it.
 fn group(seed: u64, g: u64) -> (Vec<BodyDesc>, Vec<(usize, usize, JointDesc)>) {
     let count = 2 + (draw(seed, "count", &[g]) % 7) as usize;
     let mut descs = Vec::new();
@@ -140,7 +121,6 @@ fn group(seed: u64, g: u64) -> (Vec<BodyDesc>, Vec<(usize, usize, JointDesc)>) {
         } else {
             let previous = centres[i - 1];
             let prev_half: [f32; 3] = halves[i - 1];
-            // The first drawn direction whose box overlaps no earlier box.
             let start = draw(seed, "direction", &[g, i as u64]);
             let (axis, sign, centre) = (0..5)
                 .map(|turn| match (start + turn) % 5 {
@@ -162,7 +142,6 @@ fn group(seed: u64, g: u64) -> (Vec<BodyDesc>, Vec<(usize, usize, JointDesc)>) {
                     })
                 })
                 .expect("a chain always has a free side upward");
-            // The face point: its centre, or a corner of the smaller face.
             let mut point = previous;
             point[axis] += sign * prev_half[axis];
             if draw(seed, "corner", &[g, i as u64]).is_multiple_of(2) {
@@ -208,7 +187,6 @@ fn group(seed: u64, g: u64) -> (Vec<BodyDesc>, Vec<(usize, usize, JointDesc)>) {
     let joints = joints
         .into_iter()
         .map(|(a, b, (frame_a, frame_b, kind))| {
-            // Ids are filled once the bodies exist.
             (
                 a,
                 b,
@@ -263,7 +241,6 @@ fn build(seed: u64, g: u64) -> Group {
     }
 }
 
-/// `b`'s pose in `a`'s frame.
 fn relative(world: &BodyWorld, joint: &JointDesc) -> Transform {
     let a = world.state(joint.a).unwrap().transform;
     let b = world.state(joint.b).unwrap().transform;
@@ -278,8 +255,6 @@ fn transforms(world: &BodyWorld) -> Vec<BodyState> {
     world.states()
 }
 
-/// One joint's error against its bounds; the worst of each measure goes
-/// into `worst` (fixed offset, fixed angle, hinge axis, ball anchor).
 fn check(
     world: &BodyWorld,
     joint: &JointDesc,
@@ -334,7 +309,6 @@ fn check(
 
 #[test]
 fn joints_hold_through_a_drop_and_drawn_impulses() {
-    // [impact, settled] × [fixed offset, fixed angle, hinge axis, ball anchor]
     let mut worst = [[0.0f32; 4]; 2];
     let mut kinds = [0usize; 3];
     for seed in [2, 3] {
@@ -435,7 +409,6 @@ fn a_despawn_reports_its_joints_once() {
                 Err(BodyError::UnknownJoint(*id))
             );
         }
-        // Control: a removed joint reports through its effect, not the list.
         let survivor = group
             .joints
             .iter()
@@ -446,7 +419,6 @@ fn a_despawn_reports_its_joints_once() {
         }
     }
 
-    // Through the engine: one frame reports them, the next none.
     let mut engine = Engine::new(EngineConfig::default()).unwrap();
     let a = engine.bodies_mut().spawn(group(7, 0).0[0].clone()).unwrap();
     let b = engine.bodies_mut().spawn(group(7, 0).0[1].clone()).unwrap();
@@ -550,7 +522,6 @@ fn refused_joints_change_nothing() {
         Err(BodyError::UnknownJoint(unknown))
     );
     assert_eq!(group.world.revision(), revision);
-    // Control: the valid joint is accepted and bumps the revision.
     group.world.spawn_joint(ok).unwrap();
     assert_eq!(group.world.revision(), revision + 1);
 }

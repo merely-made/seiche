@@ -1,22 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Sync: Kuramoto phase oscillators, drawn on a ring.
-//!
-//! Every node is an oscillator with a phase; edges couple phases, pulling
-//! neighbours toward each other's, `θ̇_i = ω + (K / deg_i) Σ_j sin(θ_j − θ_i)`.
-//! Densely connected nodes synchronize; groups joined by few edges keep their
-//! own phase. The phase is then *drawn*: angle on a ring about a centre, at
-//! a radius the host chooses per node (distance from a focus, or one ring).
-//! What it reveals is community structure as phase clusters — a one-
-//! dimensional dynamic mapped onto the canvas, unlike every other law here.
-//!
-//! The phases are interior state (a `Force` is `&self`), kept behind a mutex
-//! and seeded deterministically by node key.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -33,26 +14,18 @@ use super::{degrees};
 #[cfg(feature = "engine")]
 use super::{node_positions};
 
-/// Kuramoto oscillators on a ring.
 #[derive(Debug)]
 pub struct Kuramoto {
     phases: Mutex<HashMap<NodeKey, f32>>,
     radius_of: HashMap<NodeKey, f32>,
-    /// Natural frequency, radians per second.
     pub natural_frequency: f32,
-    /// Coupling strength `K`.
     pub coupling: f32,
-    /// Ring radius for a node the host gave none.
     pub default_radius: f32,
-    /// Ring centre.
     pub centre: (f32, f32),
-    /// Pull toward the phase's position on the ring.
     pub stiffness: f32,
 }
 
 impl Kuramoto {
-    /// Oscillators over `radii` (node → ring radius); nodes absent here take
-    /// `default_radius`. Phases start spread by node key, deterministically.
     pub fn new(radii: impl IntoIterator<Item = (NodeKey, f32)>) -> Self {
         Self {
             phases: Mutex::new(HashMap::new()),
@@ -65,7 +38,6 @@ impl Kuramoto {
         }
     }
 
-    /// The current phases, for a receipt or a test.
     pub fn phases(&self) -> Vec<(NodeKey, f32)> {
         self.phases
             .lock()
@@ -76,7 +48,6 @@ impl Kuramoto {
     }
 
     fn seed_phase(key: NodeKey) -> f32 {
-        // Golden-angle spread by index: distinct, deterministic, no clustering.
         (key.index() as f32 * 2.399_963) % std::f32::consts::TAU
     }
 }
@@ -93,7 +64,6 @@ impl Force for Kuramoto {
         for (key, _, _) in &nodes {
             phases.entry(*key).or_insert_with(|| Self::seed_phase(*key));
         }
-        // Kuramoto step over the edge list.
         let mut delta: HashMap<NodeKey, f32> = HashMap::new();
         for &(a, b) in ctx.edges {
             if a == b {
@@ -111,7 +81,6 @@ impl Force for Kuramoto {
             *phase = (*phase + (self.natural_frequency + coupling) * dt)
                 .rem_euclid(std::f32::consts::TAU);
         }
-        // Draw: a spring toward the phase's point on the ring.
         for (key, handle, position) in &nodes {
             let phase = phases[key];
             let radius = self
@@ -131,13 +100,7 @@ impl Force for Kuramoto {
     }
 }
 
-/// Both terms are H. With one natural frequency the phase step descends
-/// `−K·Σ cos(θᵢ − θⱼ)` in the degree metric, whose minimum is total
-/// synchrony, so the communities are a transient; the draw is a spring to a
-/// target that moves with the phase.
 impl Declared for Kuramoto {
-    /// The ring draw at the unit length; F5 names no reference for the
-    /// phase coupling.
     fn scale(&self, term: usize) -> Option<crate::scale::Scale> {
         (term == 1).then(|| crate::scale::Scale {
             reference: crate::scale::Reference::Offset,
@@ -226,15 +189,12 @@ mod tests {
     use euclid::default::Point2D;
 
     fn circular_spread(phases: &[f32]) -> f32 {
-        // 1 - mean resultant length: 0 is perfect synchrony.
         let (s, c) = phases
             .iter()
             .fold((0.0, 0.0), |(s, c), p| (s + p.sin(), c + p.cos()));
         1.0 - ((s * s + c * c).sqrt() / phases.len() as f32)
     }
 
-    /// The law's claim: two triangles joined by one edge end in two phase
-    /// clusters — tight within a community, loose across.
     #[test]
     fn communities_become_phase_clusters() {
         let keys: Vec<NodeKey> = (0..6).map(NodeKey::new).collect();
@@ -250,7 +210,6 @@ mod tests {
         sim.sync_edges(edges);
         let law = Kuramoto::new(std::iter::empty());
         let phases_handle = std::sync::Arc::new(law);
-        // Share the law so the test can read phases after the run.
         struct Shared(std::sync::Arc<Kuramoto>);
         impl Force for Shared {
             #[cfg(feature = "engine")]
@@ -276,8 +235,6 @@ mod tests {
             intra < 0.15,
             "within a community phases should be tight: {intra:.3}"
         );
-        // And the bodies sit on the ring where their phases say — a little
-        // outside it, since the target keeps moving and the body chases it.
         for &k in &keys {
             let p = sim.position_of(k).unwrap();
             let r = (p.x * p.x + p.y * p.y).sqrt();
@@ -286,11 +243,6 @@ mod tests {
         let _ = all;
     }
 
-    /// The phase coupling's declaration (H, degree metric), read in phase
-    /// space where it acts: with one natural frequency the step never raises
-    /// `V = −K·Σ cos(θᵢ − θⱼ)`, and the coupling's share of each phase change,
-    /// weighted by degree, sums to zero. The minimum it heads for is total
-    /// synchrony.
     #[test]
     fn the_phase_step_descends_and_balances_in_the_degree_metric() {
         let keys: Vec<NodeKey> = (0..6).map(NodeKey::new).collect();
@@ -357,8 +309,6 @@ mod tests {
             max_rise <= 1e-3 * (start - end),
             "rise {max_rise} against {start} -> {end}"
         );
-        // Over the run, since near synchrony the coupled share is close to the
-        // phases' single-precision step.
         let balance = residual / scale.max(f64::MIN_POSITIVE);
         assert!(balance < 1e-3, "degree-weighted balance {balance}");
     }

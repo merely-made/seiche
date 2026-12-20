@@ -1,14 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl DynamicsSpec {
-    /// A spec of `root` at this version, the default seed, integration as
-    /// the host damps it, no channels, target or bars.
     pub fn new(root: Node) -> Self {
         Self {
             version: DYNAMICS_SPEC_VERSION,
@@ -21,8 +13,6 @@ impl DynamicsSpec {
         }
     }
 
-    /// How a reader at version `reader` reads `wire`: a newer spec is
-    /// refused; an older one is stamped with the reader's version.
     #[cfg(feature = "serde")]
     pub(super) fn read(wire: SpecWire, reader: u16) -> Result<Self, SpecVersionError> {
         if wire.version > reader {
@@ -42,13 +32,10 @@ impl DynamicsSpec {
         })
     }
 
-    /// The tree's depth (see [`MAX_DEPTH`]).
     pub fn depth(&self) -> usize {
         self.root.depth()
     }
 
-    /// The derived fields of every leaf, after the refusals the module docs
-    /// list; `catalog` builds the presets.
     pub fn derive(&self, catalog: &dyn SpecCatalog) -> Result<Derived, SpecError> {
         let depth = self.depth();
         if depth > MAX_DEPTH {

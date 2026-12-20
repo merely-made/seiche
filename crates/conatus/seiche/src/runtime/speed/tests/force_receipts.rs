@@ -1,12 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
-/// `term` beside the springs set's edge springs and boundary.
 fn with_springs(term: impl Fn() -> Box<dyn Force> + 'static) -> Make {
     Box::new(move || {
         vec![
@@ -17,9 +10,6 @@ fn with_springs(term: impl Fn() -> Box<dyn Force> + 'static) -> Make {
     })
 }
 
-/// Every force set is bit-reproducible run to run: five 1x runs of 600 ticks
-/// each, against the first. Before key order, `NodeExclusion` moved all 24
-/// bodies by up to 33,559 ULP here and `BarnesHutRepulsion` by up to 69,959.
 #[test]
 fn every_force_is_reproducible_run_to_run() {
     let sets: Vec<(&str, Make)> = vec![
@@ -115,10 +105,6 @@ fn every_force_is_reproducible_run_to_run() {
     }
 }
 
-/// A native host's budget from its display's refresh rate (ruled 2026-10-04,
-/// "Mere entry point, then turnstone"): half the period winit reports, in
-/// millihertz, and 60 Hz's when the rate is unknown; the physics hands back
-/// the budget it was given, inline or offloaded.
 #[test]
 fn a_budget_from_the_display_refresh_rate() {
     let us = |duration: Duration| duration.as_micros();
@@ -157,11 +143,6 @@ fn a_budget_from_the_display_refresh_rate() {
     }
 }
 
-/// "Only ticks past the floor" (ruled 2026-10-05): the report names the
-/// ticks the gate admitted past the 1x floor and when the last ended, the
-/// time the budget bounds. A floor dearer than the budget admits none, its
-/// overrun the floor's own; a tick the gate admitted that runs long ends past
-/// the budget and shows there (the planted control).
 #[test]
 fn the_report_bounds_only_the_ticks_the_gate_admitted() {
     let config = ElapsedStepConfig {
@@ -169,21 +150,17 @@ fn the_report_bounds_only_the_ticks_the_gate_admitted() {
         max_steps: 3,
     };
     let budget = Duration::from_millis(8);
-    // 1 ms ticks: the floor's one, then seven the gate admits, ending at 8 ms.
     let (mut physics, mut view) = costly(1_000, budget, 50.0);
     let report = physics.advance_elapsed(&mut view, TICK_DURATION, config);
     assert_eq!((report.steps, report.admitted), (8, 7));
     assert_eq!(report.admitted_until, Some(budget));
 
-    // A floor of three 20 ms ticks: 60 ms of stepping, none of it admitted.
     let (mut physics, mut view) = costly(20_000, budget, 50.0);
     let report = physics.advance_elapsed(&mut view, TICK_DURATION * 3, config);
     assert_eq!((report.steps, report.admitted), (3, 0));
     assert_eq!(report.admitted_until, None);
     assert_eq!(report.compute, Some(Duration::from_millis(60)));
 
-    // Planted: the fifth tick costs 5 ms. The gate admits it with 4 ms left
-    // and a 1 ms forecast, and it ends at 9 ms, a millisecond past.
     NOW_US.with(|now| now.set(0));
     let mut sim = sim(Set::LinLog);
     sim.add_force(Uneven {

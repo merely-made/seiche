@@ -1,20 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The caller's camera, so the tracer and the rasteriser share one
-//! `clip_from_world = projection * view`. Plain column-major f32 arithmetic.
-
-/// A view and a projection, column-major as wgpu and glam store them.
-///
-/// The projection maps depth to `0..1` with standard z (near 0, far 1),
-/// matching a depth cleared to 1.0 and a `Less` test; `near` and `far` are
-/// its planes, which shadow cascades and light clustering read.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
-    /// World to view; rigid (rotation and translation only).
     pub view: [[f32; 4]; 4],
     pub projection: [[f32; 4]; 4],
     pub near: f32,
@@ -22,7 +7,6 @@ pub struct Camera {
 }
 
 impl Camera {
-    /// `projection * view`, the matrix a tracer's depth must use.
     pub fn clip_from_world(&self) -> [[f32; 4]; 4] {
         let (p, v) = (&self.projection, &self.view);
         std::array::from_fn(|column| {
@@ -35,7 +19,6 @@ impl Camera {
         })
     }
 
-    /// Whether the view is rigid, the matrices finite and the planes ordered.
     pub fn is_valid(&self) -> bool {
         let finite = |m: &[[f32; 4]; 4]| m.iter().flatten().all(|v| v.is_finite());
         let axis = |c: usize| [self.view[c][0], self.view[c][1], self.view[c][2]];

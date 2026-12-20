@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl<I> ResidentChunk<I> {
@@ -48,7 +42,6 @@ impl<I> ResidentChunk<I> {
         self.planes.keys()
     }
 
-    /// Allocate and initialize one contiguous 3D plane through CubeCL.
     pub fn insert_plane<T: ResidentElement>(
         &mut self,
         id: PlaneId,
@@ -83,17 +76,6 @@ impl<I> ResidentChunk<I> {
         Ok(())
     }
 
-    /// Apply one authority-approved patch without replacing the CubeCL allocation.
-    ///
-    /// The caller owns the record and the shared-device schedule. Conatus checks that
-    /// the patch was derived from the resident stamp still being replaced, writes
-    /// only the supplied aligned range, then publishes the committed stamp and dirty
-    /// regions together. Views minted before this call retain their old stamp and
-    /// must be rejected by revision-aware consumers.
-    ///
-    /// This narrow form accepts a single-plane chunk. A bundle-wide stamp cannot
-    /// truthfully advance after one of several planes changes; that case needs one
-    /// validated batch commit covering every changed plane.
     #[allow(
         clippy::too_many_arguments,
         reason = "the queue, plane, two stamps, byte range, and dirty publication are distinct validation inputs"
@@ -118,16 +100,6 @@ impl<I> ResidentChunk<I> {
         )
     }
 
-    /// Apply several authority-approved ranges as one published resident revision.
-    ///
-    /// Every range, overlap, stamp, and dirty region is checked before the first
-    /// queue write. A validation failure therefore leaves both the allocation and
-    /// its stamp unchanged. The queue observes the accepted writes in patch order,
-    /// then readers may use `committed_stamp` after the host's submission boundary.
-    ///
-    /// Like [`Self::commit_plane_patch`], this narrow operation accepts a
-    /// single-plane chunk. Updating several planes truthfully requires a separate
-    /// bundle-wide commit primitive.
     #[allow(
         clippy::too_many_arguments,
         reason = "the queue, plane, two stamps, sparse ranges, and dirty publication are distinct validation inputs"
@@ -244,7 +216,6 @@ impl<I> ResidentChunk<I> {
         Ok(())
     }
 
-    /// Construct a raw storage-buffer view without copying the plane.
     pub fn raw_kernel_view(&self, id: &PlaneId) -> Result<RawKernelView, ResidentChunkError> {
         let plane = self.plane(id)?;
         let allocation = self.allocation(&plane.handle)?;
@@ -257,11 +228,7 @@ impl<I> ResidentChunk<I> {
         })
     }
 
-    /// Construct a Burn `f32` tensor over the same CubeCL handle.
     #[cfg(feature = "burn")]
-    ///
-    /// This constructor only accepts an `F32` plane. Exact integer planes stay
-    /// exact rather than acquiring a lossy float interpretation for convenience.
     pub fn burn_f32_view(&self, id: &PlaneId) -> Result<BurnTensorView, ResidentChunkError> {
         let plane = self.plane(id)?;
         if plane.layout.element_type != PlaneElementType::F32 {

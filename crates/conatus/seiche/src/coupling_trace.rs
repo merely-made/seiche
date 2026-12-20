@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Bounded observations of the live coupling slot, before integration.
 use std::{num::NonZeroUsize, sync::Arc};
 
 use numen::{CouplingResponse, FieldDefinition, FieldExtent, FieldRegistry};
@@ -15,9 +8,6 @@ use crate::{CouplingEvaluation, NodeKey};
 #[cfg(feature = "engine")]
 use crate::{CouplingEffect, CouplingForce, ForceContext, Simulation};
 
-/// Opaque process-local simulation identity. Equality compares the owner token,
-/// so equal tick/generation numbers from different worlds cannot be conflated.
-/// This is not a persistent graph or transport identity.
 #[derive(Clone, Debug)]
 pub struct CouplingTraceSession(Arc<()>);
 
@@ -35,16 +25,12 @@ impl Eq for CouplingTraceSession {}
 
 pub use seiche_model::{CouplingSource, CouplingTargetIdentity};
 
-/// The exact immutable input snapshot used by one compiled force. Trace rows
-/// retain this Arc across rebuilds; they never look up today's graph by index.
-/// Target slots preserve multiplicity and order, including repeated node keys.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CouplingBinding {
     pub response: CouplingResponse,
     pub strength: f32,
     pub field: FieldDefinition,
     pub extent: FieldExtent,
-    /// Syntactic Time dependency through the captured registry.
     pub animated: bool,
     pub registry: FieldRegistry,
     pub targets: Vec<NodeKey>,
@@ -53,8 +39,6 @@ pub struct CouplingBinding {
     pub target_identities: Vec<Option<CouplingTargetIdentity>>,
 }
 
-/// Physical state immediately around one coupling call. `force` is Rapier's
-/// user-force accumulator, not a post-integration isolated contribution.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CouplingBodyState {
     pub position: [f32; 2],
@@ -80,8 +64,6 @@ impl CouplingBodyState {
     }
 }
 
-/// A write call can leave a fixed body's state unchanged. Inert evaluations
-/// invoke no write; missing bodies have neither an evaluation nor body state.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CouplingAppliedEffect {
     MissingBody,
@@ -95,20 +77,14 @@ pub enum CouplingAppliedEffect {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CouplingTraceRecord {
     pub binding: Arc<CouplingBinding>,
-    /// Execution order within the dedicated coupling slot, not an owner ID.
     pub coupling_index: usize,
     pub target_index: usize,
     pub node: NodeKey,
-    /// Captured before any writes by this coupling, including duplicates.
     pub sample_position: Option<[f32; 2]>,
     pub evaluation: Option<CouplingEvaluation>,
     pub applied: CouplingAppliedEffect,
 }
 
-/// The most recent valid tick only. There is no accumulating history. The
-/// caller chooses the row cap; `omitted` discloses truncation without skipping
-/// physical work. Generic boxed forces and post-integration contacts are outside
-/// this trace. Field samples use the accepted simulation clock.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CouplingTrace {
     pub session: CouplingTraceSession,
@@ -134,15 +110,11 @@ impl CouplingTrace {
 
 #[cfg(feature = "engine")]
 impl Simulation {
-    /// Enable bounded observations of the dedicated coupling slot, or disable
-    /// with `None`. Clears the previous trace. Off by default.
     pub fn set_coupling_trace_limit(&mut self, limit: Option<NonZeroUsize>) {
         self.coupling_trace_limit = limit;
         self.coupling_trace = None;
     }
 
-    /// Historical evidence from the most recent tick, not a probe of the current
-    /// graph or pose. Replacing the binding set clears it until another tick.
     pub fn coupling_trace(&self) -> Option<&CouplingTrace> {
         self.coupling_trace.as_ref()
     }

@@ -1,10 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The terrain map: product-selected brick keys over one pointer volume.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
@@ -12,8 +5,6 @@ use crate::{
     BrickProjectionRevision, MAX_BRICKS, atlas_extent, bounds, limits, zeroed,
 };
 
-/// Dense material data arranged for a `texture_3d<u32>` pointer volume and
-/// `texture_3d<u32>` material atlas.
 #[derive(Clone, Debug)]
 pub struct BrickMap {
     pub(crate) projection_revision: BrickProjectionRevision,
@@ -26,12 +17,6 @@ pub struct BrickMap {
 }
 
 impl BrickMap {
-    /// Builds a deterministic bounded map from product-selected brick keys.
-    ///
-    /// `brick` returns one dense material brick in Y-Z-X order, with X
-    /// contiguous. Missing keys and payloads other than exactly 8 cubed bytes
-    /// are refused. Selection policy and source authority remain with the
-    /// caller.
     pub fn from_keys<'a>(
         projection_revision: BrickProjectionRevision,
         keys: impl IntoIterator<Item = BrickKey>,
@@ -85,7 +70,6 @@ impl BrickMap {
         Ok(map)
     }
 
-    /// Copies changed source bricks and returns their stable atlas slots.
     pub fn refresh<'a>(
         &mut self,
         changed: impl IntoIterator<Item = BrickKey>,
@@ -115,16 +99,6 @@ impl BrickMap {
         Ok(staged.into_keys().collect())
     }
 
-    /// Builds an empty capacity-fixed map whose pointer and atlas extents
-    /// never change across [`Self::retarget`] calls.
-    ///
-    /// `capacity_rows` fixes the atlas at `16 x capacity_rows x 16` slot
-    /// spots (one of which is the reserved air slot), and `pointer_extent`
-    /// fixes the pointer volume; a retarget moves the volume's origin but
-    /// never its extent. A consumer keying texture identity to these
-    /// extents therefore never reallocates while the map lives. Rows past
-    /// [`AtlasLimits::DEFAULT`]'s eight are refused; [`Self::with_limits`]
-    /// sizes the atlas to the host's card instead.
     pub fn with_capacity(
         projection_revision: BrickProjectionRevision,
         capacity_rows: u32,
@@ -140,14 +114,6 @@ impl BrickMap {
         Self::capacity_fixed(projection_revision, rows, pointer_extent)
     }
 
-    /// Builds an empty capacity-fixed map sized to the host's card, holding
-    /// at least `bricks`: the count rounds up to whole atlas rows, so
-    /// [`Self::capacity`] can exceed it.
-    ///
-    /// Refuses more bricks than `limits` allow and any pointer axis past
-    /// their texture edge, and allocates fallibly, so an oversized budget is
-    /// an error rather than an abort. As with [`Self::with_capacity`], the
-    /// extents stay fixed for the map's life.
     pub fn with_limits(
         projection_revision: BrickProjectionRevision,
         bricks: usize,
@@ -170,8 +136,6 @@ impl BrickMap {
         Self::capacity_fixed(projection_revision, rows, pointer_extent)
     }
 
-    /// An empty map of `rows` atlas rows over a fixed pointer volume, its
-    /// limits already checked.
     fn capacity_fixed(
         projection_revision: BrickProjectionRevision,
         rows: u32,
@@ -199,22 +163,10 @@ impl BrickMap {
         })
     }
 
-    /// How many bricks this map's atlas can hold.
     pub const fn capacity(&self) -> usize {
         (self.slots[0] * self.slots[1] * self.slots[2] - 1) as usize
     }
 
-    /// Replaces the selection while retaining every kept brick's atlas
-    /// slot, so a consumer republishing a retarget touches only the
-    /// pointer volume and the loaded bricks' slots.
-    ///
-    /// Evicted slots recycle deterministically: the sorted free slots go
-    /// to the sorted loaded keys in order. The pointer volume is rewritten
-    /// wholesale at the new selection's origin; retained bricks' occupancy
-    /// carries over from their previous pointer values, so their source is
-    /// never refetched. Every refusal happens before the first write. An
-    /// unchanged selection is a no-op; a changed one must advance the
-    /// projection revision, per the working-set owner rule.
     pub fn retarget<'a>(
         &mut self,
         projection_revision: BrickProjectionRevision,
@@ -267,8 +219,6 @@ impl BrickMap {
             payloads.push(raw);
         }
 
-        // Retained keys keep their slots and their occupancy; everything
-        // else about the previous selection is released.
         let mut occupancy: BTreeMap<BrickKey, bool> = BTreeMap::new();
         let mut retained_slots = BTreeSet::new();
         let previous: Vec<_> = self.key_slots.iter().map(|(k, s)| (*k, *s)).collect();
@@ -352,8 +302,6 @@ impl BrickMap {
             .find_map(|(key, found)| (*found == slot).then(|| self.key_coord(*key)))
     }
 
-    /// `slot`'s atlas bytes in Z-Y-X order, X contiguous, for any slot
-    /// [`Self::atlas_slot_origin`] places; a free slot holds what it last did.
     pub fn slot_texels(&self, slot: u32) -> Option<Vec<u8>> {
         let [base_x, base_y, base_z] = self.atlas_slot_origin(slot)?;
         let [width, height, _] = self.atlas_extent();
@@ -392,10 +340,6 @@ impl BrickMap {
             + local[0]) as usize]
     }
 
-    /// The texel origin of `slot`'s box in the atlas, for any slot from 1
-    /// through [`Self::capacity`], held or free. Slot numbers are not bounded
-    /// by the resident count: a shrinking retarget keeps a retained brick's
-    /// slot. Slot 0 is air.
     pub fn atlas_slot_origin(&self, slot: u32) -> Option<[u32; 3]> {
         if slot == 0 || slot as usize > self.capacity() {
             return None;
@@ -434,11 +378,8 @@ impl BrickMap {
     }
 }
 
-/// What one [`BrickMap::retarget`] actually moved.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RetargetDelta {
-    /// Atlas slots written this retarget, ascending. Retained bricks'
-    /// slots are deliberately absent: their bytes did not move.
     pub loaded_slots: Vec<u32>,
     pub evicted: usize,
     pub retained: usize,

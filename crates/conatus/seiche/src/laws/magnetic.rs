@@ -1,21 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Flow: magnetic springs, direction by physics.
-//!
-//! Sugiyama and Misue's magnetic-spring model: every edge is a spring *and*
-//! a compass needle, torqued toward a field direction, so a directed edge
-//! `a → b` comes to point the field's way. A chain lines up along the field,
-//! a DAG reads top-down (or left-right), and cycles show themselves as edges
-//! that cannot all comply. The hierarchy Sugiyama's layered algorithm
-//! computes falls out of the dynamics instead, without layers.
-//!
-//! Direction is the synced edge tuple's order: `(a, b)` is `a → b`. A host
-//! whose edges are undirected gets a flow of whichever order it synced.
-
 #[cfg(feature = "engine")]
 use rapier2d::prelude::*;
 #[cfg(not(feature = "engine"))]
@@ -29,17 +11,12 @@ use crate::{ForceContext};
 #[cfg(feature = "engine")]
 use super::node_positions;
 
-/// Springs torqued toward a field direction.
 #[derive(Clone, Copy, Debug)]
 pub struct MagneticSpring {
-    /// The field direction edges align to (normalized on use).
     pub field: (f32, f32),
-    /// Spring stiffness toward `rest_length`.
     pub stiffness: f32,
     pub rest_length: f32,
-    /// Torque per unit of misalignment, scaled by edge length.
     pub torque: f32,
-    /// Pairwise repulsion so unrelated nodes do not stack along the field.
     pub repulsion: f32,
     pub min_distance: f32,
 }
@@ -95,17 +72,13 @@ impl Force for MagneticSpring {
             let delta = nodes[j].2 - nodes[i].2;
             let dist = delta.length();
             if dist < 1e-3 {
-                // Coincident: nudge b along the field so the needle has a length.
                 forces[j] += field * self.stiffness;
                 continue;
             }
             let direction = delta / dist;
-            // The spring.
             let pull = direction * (self.stiffness * (dist - self.rest_length));
             forces[i] += pull;
             forces[j] -= pull;
-            // The needle: rotate the edge toward the field by pushing its ends
-            // apart along the misalignment, more the longer the edge.
             let misalignment = field - direction;
             let turn = misalignment * (self.torque * dist.min(self.rest_length * 2.0) * 0.5);
             forces[j] += turn;
@@ -119,12 +92,7 @@ impl Force for MagneticSpring {
     }
 }
 
-/// The repulsion and the spring are E. The needle is N as written: its push
-/// is a gradient times a non-constant length factor, which has a curl (the
-/// brief's finding F-d; declared as it is, ruled 2026-10-02, F8).
 impl Declared for MagneticSpring {
-    /// The repulsion at contact and the spring at one rest length of
-    /// stretch; F5 names no reference for the needle.
     fn scale(&self, term: usize) -> Option<crate::scale::Scale> {
         match term {
             0 => Some(crate::scale::Scale {
@@ -232,13 +200,10 @@ mod tests {
     use crate::Simulation;
     use euclid::default::Point2D;
 
-    /// The law's claim: a directed chain laid out sideways ends monotone
-    /// along the field.
     #[test]
     fn a_directed_chain_lines_up_with_the_field() {
         let keys: Vec<NodeKey> = (0..4).map(NodeKey::new).collect();
         let mut sim = Simulation::new();
-        // Horizontal start, in reverse order, so the field must turn every edge.
         sim.sync_nodes(
             keys.iter()
                 .enumerate()

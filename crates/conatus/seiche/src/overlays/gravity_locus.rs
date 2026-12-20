@@ -1,19 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Gravity locus: a pull toward a point, still or moving.
-//!
-//! Every node is drawn toward a locus in proportion to its distance. Still,
-//! it is the donor's `GravityLocus` (its liquid preset's gentle centre);
-//! given an oscillation it becomes the donor's *tide* — the locus rides a
-//! slow sine, and the graph is never fully settled, a living display. The
-//! clock is interior state (a `Force` is `&self`) behind a mutex, advanced by
-//! the tick's own `dt`, so it is deterministic per tick count and needs no
-//! wall clock.
-
 use std::sync::Mutex;
 
 #[cfg(feature = "engine")]
@@ -30,11 +14,8 @@ use crate::{ForceContext};
 
 #[derive(Debug)]
 pub struct GravityLocus {
-    /// The locus at rest.
     pub target: (f32, f32),
-    /// Pull per unit of distance from the locus.
     pub strength: f32,
-    /// `Some((amplitude, period_secs))`: the locus moves along x on a sine.
     pub oscillation: Option<(f32, f32)>,
     clock: Mutex<f32>,
 }
@@ -49,7 +30,6 @@ impl GravityLocus {
         }
     }
 
-    /// The tide: the locus rides a sine of `amplitude` over `period_secs`.
     pub fn tidal(target: (f32, f32), amplitude: f32, period_secs: f32) -> Self {
         Self {
             oscillation: Some((amplitude, period_secs.max(1e-3))),
@@ -57,7 +37,6 @@ impl GravityLocus {
         }
     }
 
-    /// Where the locus is now.
     pub fn locus(&self) -> (f32, f32) {
         let t = *self
             .clock
@@ -93,8 +72,6 @@ impl Force for GravityLocus {
     }
 }
 
-/// A still locus is E; the tide's moving locus is a time-dependent
-/// potential (class H), which never rests.
 impl Declared for GravityLocus {
     fn scale(&self, _term: usize) -> Option<crate::scale::Scale> {
         Some(crate::scale::Scale {
@@ -166,9 +143,6 @@ mod tests {
         assert!(p.to_vector().length() < 60.0, "drawn in to {p:?}");
     }
 
-    /// The tide keeps the graph moving: the locus at one quarter period and
-    /// at three quarters are on opposite sides, and the body follows (a
-    /// little behind, the lag of a damped follower).
     #[test]
     fn a_tidal_locus_never_settles() {
         let key = NodeKey::new(0);

@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Bounded reads of the graph: the settle word, a pick, and a gather of named
-//! slots. Each is queued after the step it follows and read back without
-//! blocking, in [`super::super::PendingExclusion`]'s style: `try_take` polls,
-//! `wait` blocks on native only. Whole-field reads exist for receipts and are
-//! named so.
-
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
@@ -30,14 +18,12 @@ enum State<T> {
     Taken,
 }
 
-/// A queued read whose bytes are on their way back.
 pub struct Pending<T> {
     device: ResidentClient,
     state: State<T>,
 }
 
 impl<T> Pending<T> {
-    /// Poll the read once, decoding it if it has arrived.
     fn advance(&mut self) {
         let State::Reading(read, _) = &mut self.state else {
             return;
@@ -55,8 +41,6 @@ impl<T> Pending<T> {
         });
     }
 
-    /// The result if it has arrived, without waiting. `None` while the read
-    /// is in flight, and after the result has been taken.
     pub fn try_take(&mut self) -> Option<Result<T, GraphError>> {
         self.device.poll_device();
         self.advance();
@@ -69,8 +53,6 @@ impl<T> Pending<T> {
         }
     }
 
-    /// Wait for the result (native only: a browser's event loop is what
-    /// finishes the read there).
     #[cfg(not(target_family = "wasm"))]
     pub fn wait(mut self) -> Result<T, GraphError> {
         loop {
@@ -102,9 +84,6 @@ fn sized(bytes: &[u8], expected: usize) -> Result<&[u8], GraphError> {
 }
 
 impl ResidentGraph {
-    /// Start reading `bytes` of `handle`. The first poll queues the copy, so
-    /// it is made here, and any readback a dropped reader left is finished
-    /// first.
     fn read<T>(&mut self, handle: Handle, bytes: usize, decode: Decode<T>) -> Pending<T> {
         self.resident.poll_device();
         self.stats.read_bytes += bytes as u64;
@@ -120,8 +99,6 @@ impl ResidentGraph {
         pending
     }
 
-    /// The fastest body's speed in the last step: the settle word, four
-    /// bytes, the only per-step read a host needs.
     pub fn request_settle(&mut self) -> Pending<f32> {
         let handle = self.bufs.settle.clone();
         self.read(
@@ -136,15 +113,11 @@ impl ResidentGraph {
         )
     }
 
-    /// [`Self::request_settle`], waited for.
     #[cfg(not(target_family = "wasm"))]
     pub fn max_speed(&mut self) -> Result<f32, GraphError> {
         self.request_settle().wait()
     }
 
-    /// Queue a pick: the nearest live slot within `radius` of `point`
-    /// (lowest index on a tie), eight bytes back. Queued after any step
-    /// already queued, so it sees that step's positions.
     pub fn request_pick(&mut self, point: [f32; 3], radius: f32) -> Pending<Option<SlotId>> {
         let n = self.used;
         let capacity = self.capacity;
@@ -204,15 +177,11 @@ impl ResidentGraph {
         )
     }
 
-    /// [`Self::request_pick`], waited for.
     #[cfg(not(target_family = "wasm"))]
     pub fn pick(&mut self, point: [f32; 3], radius: f32) -> Result<Option<SlotId>, GraphError> {
         self.request_pick(point, radius).wait()
     }
 
-    /// Queue a gather of the named slots' positions into a small buffer and
-    /// read only that back: how labels for visible nodes are placed. Any
-    /// dead or stale slot refuses the call. The result is in request order.
     pub fn read_slots(&mut self, slots: &[SlotId]) -> Result<Pending<Vec<[f32; 4]>>, GraphError> {
         for &slot in slots {
             self.check(slot)?;
@@ -244,7 +213,6 @@ impl ResidentGraph {
         ))
     }
 
-    /// Whole-field reads, for receipts and tests. Not the frame path.
     fn read_field(&mut self, handle: Handle, bytes: usize) -> Result<Vec<u8>, GraphError> {
         self.stats.read_bytes += bytes as u64;
         let read = self
@@ -254,7 +222,6 @@ impl ResidentGraph {
         Ok(sized(&read, bytes)?.to_vec())
     }
 
-    /// Positions of slots `0..slots()`, dead ones included.
     pub fn read_positions(&mut self) -> Result<Vec<[f32; 4]>, GraphError> {
         let (handle, bytes) = (self.bufs.positions.clone(), self.used as usize * 16);
         Ok(bytemuck::cast_slice(&self.read_field(handle, bytes)?).to_vec())
@@ -265,13 +232,11 @@ impl ResidentGraph {
         Ok(bytemuck::cast_slice(&self.read_field(handle, bytes)?).to_vec())
     }
 
-    /// The forces the last [`Self::compute_forces`] or step left.
     pub fn read_forces(&mut self) -> Result<Vec<[f32; 4]>, GraphError> {
         let (handle, bytes) = (self.bufs.forces.clone(), self.used as usize * 16);
         Ok(bytemuck::cast_slice(&self.read_field(handle, bytes)?).to_vec())
     }
 
-    /// The device's copy of the flags, which must equal the host's.
     pub fn read_flags(&mut self) -> Result<Vec<u32>, GraphError> {
         let (handle, bytes) = (self.bufs.flags.clone(), self.used as usize * 4);
         Ok(bytemuck::cast_slice(&self.read_field(handle, bytes)?).to_vec())

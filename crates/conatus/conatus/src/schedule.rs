@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::{
     any::{Any, TypeId},
     collections::HashMap,
@@ -15,17 +9,11 @@ use crate::{BodyCommand, BodyWorld, CommandId, StepUpdate, command::CommandQueue
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Phase {
-    /// Receive already-admitted spatial work from the conducting profile.
     Ingest,
-    /// Evaluate fields that may affect spatial state this step.
     Fields,
-    /// Run spatial systems immediately before tactile physics advances.
     BeforePhysics,
-    /// Observe the completed tactile step and enqueue derived spatial work.
     AfterPhysics,
-    /// Materialize voxel, geometry, or resident-state changes.
     Materialize,
-    /// Publish derived spatial changes to the conducting profile.
     Publish,
 }
 
@@ -110,8 +98,6 @@ impl SystemContext<'_> {
         self.resources
     }
 
-    /// Physics output for after-physics phases. Before-physics phases receive
-    /// `None` because the current tick has not advanced yet.
     pub fn step_update(&self) -> Option<&StepUpdate> {
         self.step
     }

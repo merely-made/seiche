@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::num::NonZeroUsize;
 
 use euclid::default::Point2D;
@@ -21,7 +15,6 @@ fn k(i: usize) -> NodeKey {
     NodeKey::new(i)
 }
 
-/// A descriptor with every field set to something other than its default.
 pub(crate) fn coupling_descriptor() -> CouplingDescriptor {
     use numen::{
         CouplingId, CouplingResponse, FieldDefinition, FieldExtent, FieldId, FieldRegistry,
@@ -64,7 +57,6 @@ pub(crate) fn coupling_descriptor() -> CouplingDescriptor {
     }
 }
 
-/// One of every data command, with non-default payloads.
 fn samples() -> Vec<DataCommand> {
     let p = |x, y| Point2D::new(x, y);
     let ball = NodeCollider::Ball { radius: 9.0 };
@@ -214,8 +206,6 @@ fn every_data_command_survives_its_wire_form() {
     }
 }
 
-/// A descriptor builds a force whose binding is the one the builder chain
-/// makes, and describing the force gives the descriptor back.
 #[test]
 fn a_coupling_descriptor_builds_the_same_force_as_the_builder_chain() {
     let d = coupling_descriptor();
@@ -235,8 +225,6 @@ fn a_coupling_descriptor_builds_the_same_force_as_the_builder_chain() {
     assert_eq!(from_data.describe(), d);
 }
 
-/// A descriptor whose identities do not match its targets still builds a
-/// binding with one slot per target (the membership walk indexes them).
 #[test]
 fn a_coupling_descriptor_with_mismatched_identities_is_normalised() {
     let mut d = coupling_descriptor();
@@ -252,8 +240,6 @@ fn a_coupling_descriptor_with_mismatched_identities_is_normalised() {
     );
 }
 
-/// The budget's data form keeps the allowance and the margin; the clock is
-/// whoever runs the step's.
 #[test]
 fn a_step_budget_spec_carries_the_allowance_and_margin_and_takes_any_clock() {
     use std::time::Duration;
@@ -272,8 +258,6 @@ fn a_step_budget_spec_carries_the_allowance_and_margin_and_takes_any_clock() {
     assert_eq!((back.per_frame, back.margin, (back.clock)()), (budget.per_frame, budget.margin, clock()));
 }
 
-/// The same samples through the Worker's codec (postcard writes no field names
-/// and refuses formats serde-json forgives, so JSON passing proves less).
 #[test]
 fn every_data_command_survives_the_postcard_wire() {
     use seiche_model::wire::{ToWorker, decode, encode};

@@ -1,29 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Orbit's diagnosis (orbit-retune lane, 2026-10-04). The catalog's force set
-//! on the P2 fixture and on G1's generated 40-node graph, metered term by
-//! term: each term's work on the kinetic energy and its outward push, per
-//! window, beside the extent, the energy and the motion's character; then
-//! each term removed in turn.
-//!
-//! The candidate fixes (`Counter`'s forms, exclusion's reach, centring) are
-//! test forces here; the ruled one ("Frictionless orbits + centring",
-//! 2026-10-04) is the law's own `CounterDamping::Tangential`, which
-//! `Counter::Law` runs beside the test force it was built from.
-//! `diag_orbit_terms` is the diagnosis and its controls, `diag_orbit_candidates`
-//! and `diag_orbit_leading` one seed each, `diag_orbit_sweep` and
-//! `diag_orbit_sweep_refined` five seeds at both pages' dampings,
-//! `diag_orbit_p2_detail` P2's seeds in full, `diag_orbit_ruled` the ruled law
-//! over the sweep, and `diag_orbit_no_damping` the law at no host damping.
-//! Gravity's default test `tangential_counter_damping_keeps_the_orbits_bound`
-//! reuses this instrument. Logs: `Code/testing/mere/orbit/`.
-//!
-//! `cargo test -p seiche --lib laws::gravity::diag -- --ignored --nocapture`
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -36,7 +10,6 @@ use crate::vector::Vector;
 use super::{CounterDamping, Gravity};
 use crate::{Boundary, Declared, Force, ForceContext, NodeExclusion, NodeKey, Simulation, TICK_DT};
 
-/// The P2 fixture's ten relations over its eleven nodes (G1's `P2_EDGES`).
 const P2_EDGES: [(usize, usize); 10] = [
     (0, 1),
     (0, 2),
@@ -50,14 +23,12 @@ const P2_EDGES: [(usize, usize); 10] = [
     (10, 9),
 ];
 
-/// Below this centre distance two node bodies overlap (two radii).
 const TOUCH: f32 = 2.0 * crate::NODE_BODY_RADIUS;
 
 pub(super) struct Fixture {
     pub name: &'static str,
     pub keys: Vec<NodeKey>,
     pub edges: Vec<(NodeKey, NodeKey)>,
-    /// `1 + degree`, the catalog's Degree source (multiplicity counted).
     pub masses: Vec<f32>,
 }
 
@@ -81,7 +52,6 @@ impl Fixture {
         Self::new("p2", 11, &P2_EDGES)
     }
 
-    /// G1's generated graph: a seeded random tree plus twenty chords.
     pub fn generated() -> Self {
         let mut state = 7u64;
         let mut next = move || {
@@ -109,7 +79,6 @@ impl Fixture {
             .collect()
     }
 
-    /// The boot Spiral's shape: golden-angle phyllotaxis, `spacing · √i`.
     pub fn spiral(&self, spacing: f32) -> Vec<(NodeKey, Point2D<f32>)> {
         self.keys
             .iter()
@@ -122,17 +91,12 @@ impl Fixture {
     }
 }
 
-/// What one metered term did this tick: its push per body, and the kinetic
-/// energy its velocity writes added.
 #[derive(Default)]
 struct Ledger {
     push: HashMap<RigidBodyHandle, Vector>,
     written: f64,
 }
 
-/// A term whose pushes and velocity writes are booked. `writes_only` keeps
-/// its velocity writes and takes back its pushes (the kick without the
-/// gravitation it is bundled with).
 pub(super) struct Metered {
     inner: Box<dyn Force>,
     ledger: Arc<Mutex<Ledger>>,
@@ -185,7 +149,6 @@ impl Force for Metered {
     }
 }
 
-/// Records every body's velocity after the force pass, before the step.
 #[derive(Debug)]
 struct Snapshot(Arc<Mutex<HashMap<RigidBodyHandle, Vector>>>);
 
@@ -208,7 +171,6 @@ impl Force for Snapshot {
     }
 }
 
-/// One term of a run: a label and the force that applies it.
 pub(super) struct Part {
     pub label: &'static str,
     pub force: Box<dyn Force>,
@@ -225,32 +187,17 @@ impl Part {
     }
 }
 
-/// How the drive that cancels the host's damping behaves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Counter {
-    /// Today's: every body's damping cancelled.
     Full,
-    /// Bound bodies' damping cancelled; an unbound body's motion relative to
-    /// the system is damped until it is bound again.
     Brake,
-    /// Every body's damping cancelled in the ratio of the kick's kinetic
-    /// energy to the present one, when the present one is larger.
     Cap,
-    /// Only the tangential part of each body's motion about the system's
-    /// mass centre is frictionless; radial motion and drift are damped.
     Tangential,
-    /// Every body's damping cancelled, and the law's own damping, at this
-    /// rate, on radial motion and drift: Tangential without the host's say.
     Own(f32),
-    /// The law's own [`CounterDamping::Tangential`], to check it against the
-    /// test force it was built from.
     Law,
-    /// Tangential, prograde only: motion in the kick's sense is frictionless;
-    /// radial, retrograde and drift motion are damped.
     Prograde,
 }
 
-/// One Orbit composition, term by term.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Recipe {
     pub exclusion: Option<NodeExclusion>,
@@ -259,22 +206,16 @@ pub(super) struct Recipe {
     pub kick: bool,
     pub gravitation: bool,
     pub counter: Counter,
-    /// `Gravity::radial_floor`, read under `Counter::Law` only.
     pub radial_floor: f32,
     pub centring: Option<f32>,
 }
 
-/// The catalog's Orbit, split into its terms: exclusion, kick, gravitation,
-/// counter-damping. `drop` names the term left out.
 pub(super) fn catalog_parts(fixture: &Fixture, drop: Option<&str>) -> Vec<Part> {
     let mut parts = Recipe::catalog().parts(fixture);
     parts.retain(|p| Some(p.label) != drop);
     parts
 }
 
-/// Counter-damping with an escape brake: a body whose specific energy about
-/// the system (`½|v − v̄|² − φ`, gravitation's Plummer potential) is below zero
-/// is frictionless; an unbound one keeps only its share of the system's drift.
 #[derive(Debug)]
 struct Brake {
     masses: HashMap<NodeKey, f32>,
@@ -321,15 +262,10 @@ impl Force for Brake {
     }
 }
 
-/// Counter-damping on the tangential motion alone: about the gravitational
-/// mass centre, moving with it, each body's tangential velocity is driven
-/// back against the host's damping; its radial velocity and the drift are not.
 #[derive(Debug)]
 struct Tangential {
     masses: HashMap<NodeKey, f32>,
-    /// `Some(rate)`: instead, damp the radial motion and drift at this rate.
     own: Option<f32>,
-    /// Only motion in the kick's (counter-clockwise) sense is driven.
     prograde: bool,
 }
 
@@ -379,7 +315,6 @@ impl Force for Tangential {
     }
 }
 
-/// Counter-damping capped at the kick's kinetic energy.
 #[derive(Debug, Default)]
 struct Cap {
     budget: Mutex<Option<f32>>,
@@ -415,15 +350,11 @@ impl Force for Cap {
     }
 }
 
-/// The motion's character and size at one instant.
 struct Shape {
     extent: f32,
     overlaps: usize,
-    /// Share of kinetic energy (about the centroid) in tangential motion.
     tangential: f32,
-    /// Net angular momentum over its maximum: 1 all co-rotating circles.
     coherence: f32,
-    /// Spearman of mass against radius: below zero, hubs sit inside.
     mass_radius: f32,
 }
 
@@ -503,7 +434,6 @@ fn shape(at: &[Vector], vel: &[Vector], masses: &[f32]) -> Shape {
     }
 }
 
-/// One window's booked work per term and the mean outward push per term.
 #[derive(Default, Clone)]
 struct Window {
     work: Vec<f64>,
@@ -514,7 +444,6 @@ struct Window {
     ticks: u32,
 }
 
-/// A run's readings at each sample time, printed as it goes.
 pub(super) struct Report {
     pub extent_1s: f32,
     pub max_ratio: f32,
@@ -531,14 +460,9 @@ pub(super) struct Report {
 
 pub(super) const SAMPLES: [u32; 9] = [1, 2, 6, 10, 20, 30, 60, 90, 120];
 
-/// The seeds a sweep runs: the boot Spiral's spacing and four others.
 const SPACINGS: [f32; 5] = [16.0, 19.0, 24.0, 32.0, 40.0];
-/// The two pages' dampings: the tree page's canvas default, the old page's.
 const DAMPINGS: [f32; 2] = [2.5, 0.82];
 
-/// Every seed and both dampings on both fixtures, 120 s each, one line per
-/// fixture and damping: the worst and median of the extent's largest
-/// multiple of its first second, and the character's means.
 pub(super) fn sweep(label: &str, recipe: &Recipe) {
     sweep_at(label, recipe, &DAMPINGS);
 }

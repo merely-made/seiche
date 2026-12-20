@@ -1,30 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Raw seiche terms: one kind per force type (F107), with its parameters
-//! (F106).
-//!
-//! Each of the 20 force types a catalog law or overlay builds has a
-//! parameter struct here. An omitted parameter takes the force's constructor
-//! default, so a parameter struct's `Default` is read off the constructed
-//! force rather than restated. A parameter the constructor takes with no
-//! default (Stress's unit length, Orbit's counter-damping, Density's
-//! resolution, a locus's target) is an `Option` that [`RawTerm::build`]
-//! refuses when absent. Graph-derived inputs are named slots holding opaque
-//! channel ids, resolved host-side in G4b; the required ones (masses, kinds,
-//! groups, depths, pairs) are refused when absent, never filled in.
-//!
-//! [`RawTerm::build`] builds the force over empty inputs, which is enough to
-//! read its declarations, the derived fields. Particle life's seeded matrix
-//! is drawn over two kinds there: its kind count comes from the kinds
-//! channel, unresolved here, and a seeded matrix over two or more kinds is
-//! asymmetric, so it derives as declared (N). *Reading, not ruled.*
-//!
-//! Plan: `design_docs/archive_docs/2026-10-28/2026-10-02_dynamics_grammar_plan.md`, G4a.
-
 use crate::{
     Anneal, BarnesHutConfig, BarnesHutRepulsion, Boids, Boundary, CounterDamping, DegreeRepulsion,
     Density, DensityStop, DepthGravity, DomainCluster, EdgeSpring, Force, Gravity, GravityLocus,
@@ -50,8 +23,6 @@ fn narrow2((x, y): (f64, f64)) -> (f32, f32) {
     (narrow(x), narrow(y))
 }
 
-/// A parameter struct: every field defaulted from the constructed force,
-/// unknown fields refused (F98).
 macro_rules! params {
     ($(#[$meta:meta])* pub struct $name:ident { $($body:tt)* }) => {
         $(#[$meta])*
@@ -66,7 +37,6 @@ macro_rules! params {
 }
 
 params! {
-    /// [`NodeExclusion`]: the inverse-square push with a cutoff.
     pub struct NodeExclusionParams {
         pub strength: f64,
         pub cutoff: f64,
@@ -75,7 +45,6 @@ params! {
 }
 
 params! {
-    /// [`EdgeSpring`]: Hooke's law along the edges.
     pub struct EdgeSpringParams {
         pub stiffness: f64,
         pub rest_length: f64,
@@ -83,7 +52,6 @@ params! {
 }
 
 params! {
-    /// [`Boundary`]: the gentle centring pull.
     pub struct BoundaryParams {
         pub strength: f64,
     }
@@ -110,7 +78,6 @@ impl Default for BoundaryParams {
 }
 
 params! {
-    /// [`BarnesHutRepulsion`]: Charge's `1/d` push over a quadtree.
     pub struct BarnesHutRepulsionParams {
         pub strength: f64,
         pub min_distance: f64,
@@ -120,13 +87,9 @@ params! {
 }
 
 params! {
-    /// [`StressSpring`]: springs toward given pair lengths (Stress's graph
-    /// distances, Skeleton's spanning tree).
     pub struct StressSpringParams {
-        /// The pairs and their lengths, in units of `unit_length`.
         #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
         pub pairs: Option<String>,
-        /// The length one unit of pair distance stands for. Required.
         #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
         pub unit_length: Option<f64>,
         pub stiffness: f64,
@@ -134,7 +97,6 @@ params! {
 }
 
 params! {
-    /// [`LinLogForce`]: ForceAtlas2's model, LinLog proper at exponent 0.
     pub struct LinlogParams {
         pub attraction: f64,
         pub attraction_exponent: f64,
@@ -145,7 +107,6 @@ params! {
     }
 }
 
-/// [`CounterDamping`] as a spec writes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(
     feature = "serde",
@@ -177,12 +138,9 @@ impl CounterDampingParam {
 }
 
 params! {
-    /// [`Gravity`]: Orbit's Plummer gravitation and its drives.
     pub struct GravityParams {
-        /// The gravitational masses. Required.
         #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
         pub masses: Option<String>,
-        /// Which damping the law cancels. Required.
         #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
         pub counter_damping: Option<CounterDampingParam>,
         pub strength: f64,
@@ -193,13 +151,9 @@ params! {
 }
 
 params! {
-    /// [`ParticleLife`]: Kinds' kind matrix. The matrix is drawn from the
-    /// spec's seed (F101) unless one is given, row-major and square.
     pub struct ParticleLifeParams {
-        /// Each node's kind. Required.
         #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
         pub kinds: Option<String>,
-        /// An explicit rule matrix, `k × k` row-major, in place of the seeded one.
         #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
         pub matrix: Option<Vec<f64>>,
         pub radius: f64,
@@ -209,11 +163,9 @@ params! {
     }
 }
 
-/// The kind count a seeded matrix is drawn over when derived (module docs).
 const SEEDED_KINDS: usize = 2;
 
 params! {
-    /// [`Boids`]: Flock's steering.
     pub struct BoidsParams {
         pub separation: f64,
         pub separation_radius: f64,
@@ -226,9 +178,7 @@ params! {
 }
 
 params! {
-    /// [`Kuramoto`]: Sync's phase coupling on a ring.
     pub struct KuramotoParams {
-        /// Each node's ring radius; `default_radius` for a node it omits.
         #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
         pub radii: Option<String>,
         pub natural_frequency: f64,
@@ -240,7 +190,6 @@ params! {
 }
 
 params! {
-    /// [`MagneticSpring`]: Flow's springs and needle.
     pub struct MagneticSpringParams {
         pub field: (f64, f64),
         pub stiffness: f64,
@@ -252,7 +201,6 @@ params! {
 }
 
 params! {
-    /// [`Anneal`]: Davidson–Harel's walk, seeded by the spec (F101).
     pub struct AnnealParams {
         pub initial_temperature: f64,
         pub cooling: f64,
@@ -265,12 +213,10 @@ params! {
 }
 
 params! {
-    /// [`Hold`]: Still's zeroed velocities. No parameters.
     #[derive(Default)]
     pub struct HoldParams {}
 }
 
-/// [`DensityStop`] as a spec writes it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(
     feature = "serde",
@@ -302,12 +248,9 @@ impl DensityStopParam {
 }
 
 params! {
-    /// [`Density`]: the diffusion cartogram.
     pub struct DensityParams {
-        /// The masses areas follow. Required.
         #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
         pub masses: Option<String>,
-        /// The grid's cells per side. Required.
         #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
         pub resolution: Option<u32>,
         pub area_per_mass: f64,
@@ -328,9 +271,7 @@ params! {
 }
 
 params! {
-    /// [`DegreeRepulsion`]: Hub room.
     pub struct DegreeRepulsionParams {
-        /// The weights; `ln(degree + 1)` from the edges when omitted.
         #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
         pub masses: Option<String>,
         pub strength: f64,
@@ -340,9 +281,7 @@ params! {
 }
 
 params! {
-    /// [`DomainCluster`]: Group pull.
     pub struct DomainClusterParams {
-        /// Each node's group. Required.
         #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
         pub groups: Option<String>,
         pub strength: f64,
@@ -350,9 +289,7 @@ params! {
 }
 
 params! {
-    /// [`HubGravity`]: Hub pull.
     pub struct HubGravityParams {
-        /// The weights; `ln(degree + 1)` from the edges when omitted.
         #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
         pub masses: Option<String>,
         pub strength: f64,
@@ -361,9 +298,7 @@ params! {
 }
 
 params! {
-    /// [`DepthGravity`]: Depth's pull toward each node's layer.
     pub struct DepthGravityParams {
-        /// Each node's depth. Required.
         #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
         pub depths: Option<String>,
         pub direction: (f64, f64),
@@ -373,7 +308,6 @@ params! {
 }
 
 params! {
-    /// [`GridSnap`]: Grid.
     pub struct GridSnapParams {
         pub cell: f64,
         pub strength: f64,
@@ -381,20 +315,15 @@ params! {
 }
 
 params! {
-    /// [`GravityLocus`]: Centre, or Tide with an oscillation.
     pub struct GravityLocusParams {
-        /// The point pulled toward. Required.
         #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
         pub target: Option<(f64, f64)>,
         pub strength: f64,
-        /// `(amplitude, period in seconds)`: a moving target, the tide.
         #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
         pub oscillation: Option<(f64, f64)>,
     }
 }
 
-/// A raw seiche term: one kind per force type (F107), serialized by its
-/// kind id with its parameters.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(
     feature = "serde",
@@ -424,8 +353,6 @@ pub enum RawTerm {
     GravityLocus(GravityLocusParams),
 }
 
-/// One graph-derived input of a raw term: its slot, the channel id the spec
-/// names (opaque until G4b resolves it), and whether the term needs it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InputSlot<'a> {
     pub slot: &'static str,
@@ -434,7 +361,6 @@ pub struct InputSlot<'a> {
 }
 
 impl RawTerm {
-    /// Every raw kind id, in declaration order: the 20 force types.
     pub const KINDS: [&'static str; 20] = [
         "node-exclusion",
         "edge-spring",
@@ -458,7 +384,6 @@ impl RawTerm {
         "gravity-locus",
     ];
 
-    /// Each kind with its parameters defaulted, in [`Self::KINDS`] order.
     pub fn defaults() -> [RawTerm; 20] {
         [
             RawTerm::NodeExclusion(Default::default()),
@@ -484,7 +409,6 @@ impl RawTerm {
         ]
     }
 
-    /// The kind id, as the spec writes it.
     pub fn kind(&self) -> &'static str {
         let index = match self {
             RawTerm::NodeExclusion(_) => 0,
@@ -511,7 +435,6 @@ impl RawTerm {
         Self::KINDS[index]
     }
 
-    /// The term's graph-derived inputs, which G4b resolves host-side.
     pub fn inputs(&self) -> Vec<InputSlot<'_>> {
         fn slot<'a>(
             slot: &'static str,
@@ -538,8 +461,6 @@ impl RawTerm {
         }
     }
 
-    /// The force over empty inputs, enough to read its declarations; a
-    /// required parameter or input left out is refused, named at `path`.
     pub fn build(&self, path: &str, seed: u64) -> Result<Box<dyn Force>, SpecError> {
         Ok(match self {
             RawTerm::NodeExclusion(p) => Box::new(p.build()),
@@ -566,7 +487,6 @@ impl RawTerm {
     }
 }
 
-/// A required value, or its absence refused at `path`.
 fn need<T>(value: Option<T>, path: &str, field: &'static str) -> Result<T, SpecError> {
     value.ok_or_else(|| SpecError::Missing {
         path: path.to_string(),

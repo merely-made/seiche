@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! `PhysicsCommand` <-> `DataCommand`: the commands whose payloads are plain
-//! data (`SetForceSet`, `SetCouplingForces` as descriptors, `SetCouplingEntryRelay`
-//! and `SetStepBudget` among them) convert without loss; the rest (`SetForces`,
-//! `SetCouplingEntryHandler`, `SetLaggedRepulsion`) hold boxed forces, closures
-//! or a GPU solver, and are returned unchanged in `Err`.
-
 use seiche_model::DataCommand;
 
 use super::PhysicsCommand;

@@ -1,64 +1,16 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Burn-backed lowering of the numen field algebra.
-//!
-//! Walks a [`ScalarField`] / [`VectorField`] AST and emits a Burn tensor
-//! program evaluated at a batch of positions, returning the per-position
-//! values as rank-1 tensors. The default backend wired in by the
-//! `field-burn` feature is `burn::backend::NdArray` (CPU); a wgpu backend
-//! is a follow-up cycle.
-//!
-//! ## Inputs
-//!
-//! Callers split positions into two rank-1 tensors `xs` and `ys` of shape
-//! `[N]`. Splitting at the boundary keeps the lowering free of rank-2
-//! reshape/slice plumbing.
-//!
-//! ## Operator coverage
-//!
-//! Currently lowered:
-//!
-//! - **Scalar**: `Const`, `CoordX`, `CoordY`, `Time`, `Add`, `Mul`, `Scale`,
-//!   `Negate`, `Gaussian` (const center), `Linear` (const normal), `Disk`
-//!   (const center, all falloffs), `Dot`, `Sample` (transitive).
-//! - **Vector**: `ConstVec`, `Coord`, `Add`, `Scale`, `ScaleConst`, `Perp`,
-//!   `Sample` (transitive), `Gradient` of `Const`, `Coord{X,Y}`, `Time`,
-//!   `Linear`, `Gaussian`, `Add`, `Scale`, `Negate`, `Mul` (product rule),
-//!   `Sample` via analytic closed forms.
-//!
-//! Unsupported variants (`Disk` gradient — piecewise; same for any future
-//! AST node without a closed form) return
-//! [`LowerError::UnsupportedOperator`]. Unknown field-id samples return
-//! [`LowerError::UnknownField`]; samples crossing scalar↔vector return
-//! [`LowerError::SampleTypeMismatch`].
-
 use crate::ast::{Falloff, ScalarField, VectorField};
 use crate::registry::{FieldDef, FieldId, FieldRegistry};
 
 #[cfg(feature = "field-burn")]
 use burn::tensor::Tensor;
 
-/// Reasons a field expression cannot be lowered to Burn.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LowerError {
-    /// AST variant not yet supported by the Burn backend.
     UnsupportedOperator(&'static str),
-    /// `Sample(id)` referenced a field id that is not in the registry.
     UnknownField(FieldId),
-    /// `Sample(id)` resolved to the wrong-shaped field (scalar vs vector).
     SampleTypeMismatch { wanted_scalar: bool },
 }
 
-// ── Scalar lowering ─────────────────────────────────────────────────────────
-
-/// Lower a scalar field to a Burn tensor program evaluated at `(xs, ys, t)`.
-///
-/// `xs` and `ys` are rank-1 tensors of shape `[N]`. The result is a rank-1
-/// tensor of shape `[N]`.
 #[cfg(feature = "field-burn")]
 pub fn lower_scalar(
     field: &ScalarField,
@@ -99,7 +51,6 @@ pub fn lower_scalar(
             let dx = xs.sub_scalar(cx);
             let dy = ys.sub_scalar(cy);
             let dist_sq = dx.clone() * dx + dy.clone() * dy;
-            // exp(-dist_sq / (2 σ²)) = exp(dist_sq / -2σ²)
             Ok(dist_sq.div_scalar(-2.0 * s2).exp())
         },
         ScalarField::Linear { normal, offset } => {
@@ -129,7 +80,6 @@ pub fn lower_scalar(
             let d = dist_sq.sqrt();
             let u = d.clone().div_scalar(*radius).clamp(0.0, 1.0);
             let f_val = apply_falloff_tensor(u, *falloff);
-            // Mask zero outside the radius.
             let outside = d.greater_elem(*radius);
             Ok(f_val.mask_fill(outside, 0.0))
         },
@@ -159,10 +109,6 @@ fn apply_falloff_tensor(u: Tensor<1>, falloff: Falloff) -> Tensor<1> {
     }
 }
 
-// ── Vector lowering ─────────────────────────────────────────────────────────
-
-/// Lower a vector field to a pair of Burn tensor programs `(vx, vy)`
-/// evaluated at `(xs, ys, t)`.
 #[cfg(feature = "field-burn")]
 pub fn lower_vector(
     field: &VectorField,
@@ -178,7 +124,6 @@ pub fn lower_vector(
         )),
         VectorField::Coord => Ok((xs, ys)),
         VectorField::Perp(v) => {
-            // Perp((x, y)) = (-y, x)
             let (vx, vy) = lower_vector(v, registry, xs, ys, time)?;
             Ok((vy.neg(), vx))
         },
@@ -207,12 +152,6 @@ pub fn lower_vector(
     }
 }
 
-// ── Gradient closed forms ───────────────────────────────────────────────────
-
-/// Closed-form gradient of selected scalar fields. Returns
-/// [`LowerError::UnsupportedOperator`] for variants without a known analytic
-/// gradient (the host can fall back to the CPU `grad_scalar` evaluator on
-/// the same expression).
 #[cfg(feature = "field-burn")]
 fn lower_gradient(
     scalar: &ScalarField,
@@ -246,7 +185,6 @@ fn lower_gradient(
             Ok((ax.neg(), ay.neg()))
         },
         ScalarField::Gaussian { center, sigma } => {
-            // ∇gaussian = -(p - c)/σ² · gaussian(p)
             let (cx, cy) = expect_const_vec(center, "Gaussian center must be ConstVec")?;
             let s2 = sigma * sigma;
             if s2 <= f32::EPSILON {
@@ -267,7 +205,6 @@ fn lower_gradient(
             None => Err(LowerError::UnknownField(*id)),
         },
         ScalarField::Mul(a, b) => {
-            // Product rule: ∇(a·b) = a·∇b + b·∇a
             let av = lower_scalar(a, registry, xs.clone(), ys.clone(), time)?;
             let bv = lower_scalar(b, registry, xs.clone(), ys.clone(), time)?;
             let (agx, agy) = lower_gradient(a, registry, xs.clone(), ys.clone(), time)?;
@@ -278,8 +215,6 @@ fn lower_gradient(
         ScalarField::Disk { .. } => Err(LowerError::UnsupportedOperator("Gradient(Disk)")),
     }
 }
-
-// ── Helpers ─────────────────────────────────────────────────────────────────
 
 fn expect_const_vec(v: &VectorField, msg: &'static str) -> Result<(f32, f32), LowerError> {
     match v {

@@ -1,15 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
-/// The diagnosis: the catalog's Orbit on both fixtures, then each term
-/// removed in turn, then centring (which Orbit lacks) added; the instrument's
-/// positive control is exclusion alone at no damping, whose booked work must
-/// equal its energy drop.
 #[test]
 #[ignore = "diagnostic: prints Orbit's term ledger"]
 fn diag_orbit_terms() {
@@ -58,8 +48,6 @@ fn diag_orbit_terms() {
     }
 }
 
-/// The candidates: exclusion's reach, the counter-damping's form, centring
-/// and softening, alone and together, on both fixtures.
 #[test]
 #[ignore = "diagnostic: prints the candidate fixes' readings"]
 fn diag_orbit_candidates() {
@@ -161,9 +149,6 @@ fn diag_orbit_candidates() {
     }
 }
 
-/// The leading candidate's robustness: exclusion's reach, the host's damping
-/// (2.5 the canvas default, 0.82 the old page, 0.7 the saved-scene default),
-/// a looser seed, and the law's own radial damping beside the host's.
 #[test]
 #[ignore = "diagnostic: prints the leading candidate's readings"]
 fn diag_orbit_leading() {
@@ -216,10 +201,6 @@ fn diag_orbit_leading() {
     }
 }
 
-/// The ruled Orbit as the catalog builds it (exclusion to two diameters,
-/// `CounterDamping::Tangential`, centring 0.02) beside the test force it was
-/// built from, over the sweep; then each fixture at no damping, the
-/// question the ruling left open.
 #[test]
 #[ignore = "diagnostic: prints the ruled Orbit over the sweep and at no damping"]
 fn diag_orbit_ruled() {
@@ -255,9 +236,6 @@ fn diag_orbit_ruled() {
     }
 }
 
-/// At no host damping, the open question: the ruled Orbit over the sweep,
-/// and the same with a floor under its radial settling (the law's own radial
-/// damping at the old page's 0.82 and the saved scenes' 0.7).
 #[test]
 #[ignore = "diagnostic: prints the ruled Orbit and floored variants at no damping"]
 fn diag_orbit_no_damping() {
@@ -279,10 +257,6 @@ fn diag_orbit_no_damping() {
     }
 }
 
-/// The ruled Orbit with its radial floor (0.82, ruled 2026-10-04) at no
-/// damping, the saved scenes' 0.7, the old page's 0.82 and the tree page's
-/// 2.5, against the bar; the same law without the floor at no damping as the
-/// control.
 #[test]
 #[ignore = "diagnostic: prints the floored Orbit at four dampings"]
 fn diag_orbit_floor() {

@@ -1,35 +1,11 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Per-projection field registry.
-//!
-//! A [`FieldRegistry`] owns a set of named scalar and vector fields,
-//! addressable by opaque [`FieldId`]s. Composition surfaces (Rhai,
-//! programmatic builders, persisted scene snapshots) all funnel through
-//! this type.
-
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::ast::{ScalarField, VectorField};
 
-// Field identity and the scalar/vector definition enum are kernel truth. The
-// registry keys on the canonical UUID `FieldId` and stores `FieldDefinition`
-// (re-exported here as `FieldDef` for call-site continuity). Registry-local ids
-// are minted deterministically from a counter (`Uuid::from_u128`) so the type
-// stays WASM-clean; once fields are sourced from the `Graph` (field-system
-// Phase 3b) kernel ids flow in directly and this minting falls away.
 pub use crate::{FieldDefinition as FieldDef, FieldId};
 
-/// Per-canvas field registry.
-///
-/// Fields are inserted by name and looked up by name or id. Names are unique
-/// within a registry. Inserting a duplicate name overwrites the previous
-/// entry but **keeps the same id** so dependent expressions stay stable.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FieldRegistry {
     fields: HashMap<FieldId, FieldDef>,
@@ -42,7 +18,6 @@ impl FieldRegistry {
         Self::default()
     }
 
-    /// Register or update a scalar field by name. Returns its id.
     pub fn insert_scalar(&mut self, name: impl Into<String>, field: ScalarField) -> FieldId {
         let name = name.into();
         let id = self.assign_id(&name);
@@ -50,7 +25,6 @@ impl FieldRegistry {
         id
     }
 
-    /// Register or update a vector field by name. Returns its id.
     pub fn insert_vector(&mut self, name: impl Into<String>, field: VectorField) -> FieldId {
         let name = name.into();
         let id = self.assign_id(&name);
@@ -58,11 +32,6 @@ impl FieldRegistry {
         id
     }
 
-    /// Insert a field definition under an explicit, caller-supplied id — used to
-    /// seed the registry from the graph's field layer, where the canonical
-    /// (kernel UUID) [`FieldId`] is already known. Overwrites any existing entry
-    /// for that id. No name is registered (these are id-addressed; `Sample`
-    /// resolves by id, and `lookup`/`name_of` stay name-keyed).
     pub fn insert_with_id(&mut self, id: FieldId, def: FieldDef) {
         self.fields.insert(id, def);
     }
@@ -103,7 +72,6 @@ impl FieldRegistry {
         self.fields.iter().map(|(&id, def)| (id, def))
     }
 
-    /// Remove a field by id. Returns whether anything was removed.
     pub fn remove(&mut self, id: FieldId) -> bool {
         let removed = self.fields.remove(&id).is_some();
         if removed {

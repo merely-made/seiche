@@ -1,19 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Hold: bodies stay where they are.
-//!
-//! The Still law's one force. It zeroes every node body's velocity each
-//! tick, so the picture is the arrangement's (or a hand's) and nothing
-//! drifts. An empty force set is not the same thing: rapier's contact
-//! solver still runs, and on a tight, overlapping seed it accumulates
-//! separating velocity tick after tick until the graph explodes — with
-//! nothing to spread the bodies gently first, as every other law's
-//! repulsion does. Held, a contact can only nudge, one step at a time.
-
 #[cfg(feature = "engine")]
 use rapier2d::prelude::*;
 #[cfg(not(feature = "engine"))]
@@ -38,8 +22,6 @@ impl Force for Hold {
     }
 }
 
-/// A projection (class K): velocity written to zero, so the picture is the
-/// arrangement's or the hand's.
 impl Declared for Hold {
     fn terms(&self) -> Vec<Term> {
         vec![
@@ -61,14 +43,12 @@ mod tests {
     use crate::{NodeKey, Simulation};
     use euclid::default::Point2D;
 
-    /// A moving body stops on the next tick and stays put.
     #[test]
     fn a_held_body_stops_where_it_is() {
         let key = NodeKey::new(0);
         let mut sim = Simulation::new();
         sim.sync_nodes([(key, Point2D::new(40.0, 0.0))]);
         sim.sync_edges(Vec::<(NodeKey, NodeKey)>::new());
-        // Give it a shove first, under no forces.
         sim.set_forces(Vec::new());
         sim.pin(key, Point2D::new(40.0, 0.0));
         sim.unpin(key);
@@ -81,9 +61,6 @@ mod tests {
         assert!(sim.kinetic_energy() < 1e-6);
     }
 
-    /// Two bodies seeded on top of each other come apart gently, not
-    /// explosively: after a second they are still within a body's diameter
-    /// or two, not flung off.
     #[test]
     fn overlapping_held_bodies_do_not_explode() {
         let a = NodeKey::new(0);

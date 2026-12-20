@@ -1,41 +1,21 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Unit tests for the simulation + built-in forces. Split out of `lib.rs` to
-//! keep both files under the workspace's per-file size ceiling.
-//!
-//! seiche is kernel-free: these tests drive the physics through the
-//! `(NodeKey, position)` API ([`Simulation::sync_nodes`] / `sync_edges`), never a
-//! mere `Graph`. [`Nodes`] is a tiny builder that mints sequential [`NodeKey`]s
-//! and remembers each body's start position, replacing the old graph fixtures.
-
 use super::*;
 
-/// A kernel-free stand-in for the graph fixtures: mints sequential node keys and
-/// records each body's start position, so a test drives [`Simulation::sync_nodes`]
-/// directly.
 #[derive(Default)]
 struct Nodes {
     list: Vec<(NodeKey, Point2D<f32>)>,
 }
 
 impl Nodes {
-    /// Add a node at `(x, y)`, returning its minted key.
     fn at(&mut self, x: f32, y: f32) -> NodeKey {
         let key = NodeKey::new(self.list.len());
         self.list.push((key, Point2D::new(x, y)));
         key
     }
 
-    /// The keys, in insertion order.
     fn keys(&self) -> Vec<NodeKey> {
         self.list.iter().map(|(k, _)| *k).collect()
     }
 
-    /// Reconcile a simulation's bodies to these nodes.
     fn sync(&self, sim: &mut Simulation) {
         sim.sync_nodes(self.list.iter().copied());
     }
@@ -64,9 +44,6 @@ fn radius_from_origin(sim: &Simulation, a: NodeKey) -> f32 {
     sim.position_of(a).unwrap().to_vector().length()
 }
 
-/// A mock `RepulsionSolver` that records its call count and pushes every node a
-/// fixed amount in +x — a force the symmetric naive scan can never produce, so
-/// its footprint proves the solver's output reached the bodies.
 fn recording_push_solver(calls: std::sync::Arc<std::sync::atomic::AtomicUsize>) -> RepulsionSolver {
     std::sync::Arc::new(move |xs: &[f32], _ys: &[f32], _request: RepulsionRequest| {
         calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -79,7 +56,6 @@ fn repulsion_solver_routes_only_above_threshold() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    // Below the threshold: the solver is installed but never consulted (naive path).
     let mut sim = Simulation::new();
     sim.add_force(NodeExclusion::default());
     n_nodes(3).sync(&mut sim);
@@ -94,9 +70,6 @@ fn repulsion_solver_routes_only_above_threshold() {
         "below threshold stays naive"
     );
 
-    // At/above the threshold: the solver is consulted every tick, and its
-    // distinctive +x push moves the whole layout's center of mass right —
-    // something the symmetric naive repulsion could never do.
     let mut sim = Simulation::new();
     sim.add_force(NodeExclusion::default());
     let nodes = n_nodes(3);
@@ -141,11 +114,6 @@ fn repulsion_solver_output_is_checked_before_rapier_sees_it() {
     ));
 }
 
-/// End-to-end staging timing: CPU `NodeExclusion` vs the identical Burn WGPU
-/// round trip. This is deliberately not a resident-GPU benchmark: full position
-/// uploads and force readbacks remain in the timed work. Ignored + behind
-/// `gpu-bench` (the only path that compiles Burn into seiche's build). Run:
-/// `cargo test -p seiche --features gpu-bench --release -- --ignored settle_timing --nocapture`
 #[cfg(feature = "gpu-bench")]
 #[test]
 #[ignore]
@@ -167,8 +135,6 @@ fn settle_timing_naive_vs_gpu_solver() {
         .and_then(|(fx, fy)| RepulsionForces::new(xs.len(), fx, fy))
     });
 
-    // This staging helper materializes O(N²) tensor intermediates. Stop at the
-    // bounded receipt size rather than making an ignored test allocate GiBs.
     for n in [1_000usize, 2_000, 4_000] {
         let nodes = n_nodes(n);
         let build = || {
@@ -189,7 +155,7 @@ fn settle_timing_naive_vs_gpu_solver() {
 
         let mut gpu = build();
         gpu.set_repulsion_solver(Some(solver.clone()), 0);
-        gpu.tick(1.0 / 60.0); // warm the wgpu kernel
+        gpu.tick(1.0 / 60.0);
         let t = std::time::Instant::now();
         for _ in 0..TICKS {
             gpu.tick(1.0 / 60.0);
@@ -236,10 +202,8 @@ fn empty_simulation_settles_to_rest() {
 
 #[test]
 fn hit_test_and_cull_resolve_nodes_by_position() {
-    // a@(0,0), b@(100,0), each an 18px-radius ball collider.
     let mut sim = Simulation::new();
     two_nodes().sync(&mut sim);
-    // No tick: refresh the index so queries see the synced positions.
     sim.refresh_spatial_index();
 
     let a = sim
@@ -254,15 +218,12 @@ fn hit_test_and_cull_resolve_nodes_by_position() {
         "empty space hits nothing"
     );
 
-    // A small box around the origin catches a (radius 18 reaches ±18) but
-    // not b (its AABB starts at x=82).
     let near_origin = sim.cull_aabb(Box2D::new(
         Point2D::new(-10.0, -10.0),
         Point2D::new(10.0, 10.0),
     ));
     assert_eq!(near_origin, vec![a]);
 
-    // A wide box catches both.
     let everything = sim.cull_aabb(Box2D::new(
         Point2D::new(-1000.0, -1000.0),
         Point2D::new(1000.0, 1000.0),
@@ -274,8 +235,6 @@ fn hit_test_and_cull_resolve_nodes_by_position() {
 #[test]
 fn node_exclusion_pushes_apart() {
     let mut sim = Simulation::new();
-    // 50px apart: clear of the 36px contact range, inside the 600px cutoff,
-    // so only the repulsion force acts.
     let mut nodes = Nodes::default();
     let a = nodes.at(0.0, 0.0);
     let b = nodes.at(50.0, 0.0);
@@ -294,7 +253,6 @@ fn node_exclusion_pushes_apart() {
 #[test]
 fn edge_spring_pulls_together() {
     let mut sim = Simulation::new();
-    // 400px apart, well past the 140px rest length; no repulsion force.
     let mut nodes = Nodes::default();
     let a = nodes.at(0.0, 0.0);
     let b = nodes.at(400.0, 0.0);
@@ -332,7 +290,6 @@ fn boundary_centers_toward_origin() {
 #[test]
 fn full_layout_settles_separated_and_bounded() {
     let mut sim = Simulation::new();
-    // A connected triangle from distinct, near-coincident starts.
     let mut nodes = Nodes::default();
     let a = nodes.at(10.0, 0.0);
     let b = nodes.at(-5.0, 8.0);
@@ -362,14 +319,9 @@ fn full_layout_settles_separated_and_bounded() {
     }
 }
 
-/// Hit-test + cull stay correct at orrery scale: a ~1k-node grid, pinpointing one
-/// node among ~1000 and a selective window cull. Position-based (over each body's
-/// live translation + radius) since rapier's `QueryPipeline` went ephemeral in
-/// 0.33 — this confirms the O(n) scan holds up at scale.
 #[test]
 fn node_queries_handle_orrery_scale() {
     let mut sim = Simulation::new();
-    // 32x32 grid, 60px apart (clear of the 36px contact range): ~1024 nodes.
     let n: usize = 32;
     let spacing = 60.0_f32;
     let mut nodes = Nodes::default();
@@ -383,14 +335,11 @@ fn node_queries_handle_orrery_scale() {
     sim.refresh_spatial_index();
     assert_eq!(sim.body_count(), n * n);
 
-    // Hit-test pinpoints one node among ~1000 (balls don't overlap at 60px).
     let target = keys[500];
     let at = sim.position_of(target).unwrap();
     assert_eq!(sim.hit_test(at), Some(target));
     assert!(sim.hit_test(Point2D::new(-500.0, -500.0)).is_none());
 
-    // Cull is selective: a ~200px window near the origin returns a handful of
-    // the grid's corner nodes, not the whole graph.
     let window = sim.cull_aabb(Box2D::new(
         Point2D::new(-10.0, -10.0),
         Point2D::new(190.0, 190.0),
@@ -404,10 +353,8 @@ fn node_queries_handle_orrery_scale() {
 
 #[test]
 fn seed_positions_overrides_placement_and_round_trips() {
-    // The cartography bridge: a strategy's projected positions seed the layout
-    // in place of the graph's stored positions.
     let mut sim = Simulation::new();
-    let nodes = two_nodes(); // a@(0,0), b@(100,0)
+    let nodes = two_nodes();
     nodes.sync(&mut sim);
     let keys = nodes.keys();
 
@@ -418,8 +365,6 @@ fn seed_positions_overrides_placement_and_round_trips() {
     assert_eq!(sim.position_of(keys[0]), Some(Point2D::new(300.0, 300.0)));
     assert_eq!(sim.position_of(keys[1]), Some(Point2D::new(-300.0, -300.0)));
 
-    // positions() reads the live layout back (the caller would rebuild a
-    // Projection from these).
     let read: Vec<(NodeKey, Point2D<f32>)> = sim.positions().collect();
     assert!(read.contains(&(keys[0], Point2D::new(300.0, 300.0))));
     assert!(read.contains(&(keys[1], Point2D::new(-300.0, -300.0))));
@@ -427,8 +372,6 @@ fn seed_positions_overrides_placement_and_round_trips() {
 
 #[test]
 fn seeded_overlap_separates_under_physics() {
-    // A degenerate strategy output (two nodes nearly coincident) is refined by
-    // the physics the pure strategy lacks: collision + repulsion separate them.
     let mut sim = Simulation::new();
     let mut nodes = Nodes::default();
     let a = nodes.at(0.0, 0.0);
@@ -447,9 +390,6 @@ fn seeded_overlap_separates_under_physics() {
 
 #[test]
 fn node_exclusion_scales_to_many_nodes() {
-    // A 10x10 grid (no initial overlap, so the contact solver stays cheap)
-    // spread under cull-based repulsion + centering. Exercises the spatial-index
-    // neighbor path at scale; asserts a finite, bounded layout that spread out.
     let mut sim = Simulation::new();
     let mut nodes = Nodes::default();
     for i in 0..10 {
@@ -475,16 +415,12 @@ fn node_exclusion_scales_to_many_nodes() {
         assert!(r < 50_000.0, "node escaped: {r}");
         max_radius = max_radius.max(r);
     }
-    // Repulsion pushed the grid outward (it did not collapse to a point).
     assert!(max_radius > 50.0, "layout failed to spread: {max_radius}");
 }
 
 #[test]
 fn node_collider_lowers_to_the_matching_parry_shape() {
     use crate::node_body::shared_shape;
-    // The collider geometry follows the node's visible face: a ball for a circle, a cuboid
-    // for a square, a round cuboid for a rounded square, and a convex polygon for a custom
-    // hull (with a ball fallback when the hull is degenerate). (Node-rep — collider shape.)
     assert_eq!(
         shared_shape(&NodeCollider::Ball { radius: 10.0 }).shape_type(),
         ShapeType::Ball
@@ -509,7 +445,6 @@ fn node_collider_lowers_to_the_matching_parry_shape() {
         shared_shape(&square_hull).shape_type(),
         ShapeType::ConvexPolygon
     );
-    // A degenerate hull (a single point, no area) falls back to the ball.
     let degenerate = NodeCollider::Hull {
         points: vec![(0.0, 0.0)],
         fallback: 5.0,

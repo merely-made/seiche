@@ -12,7 +12,6 @@ categories = ["game-engines", "simulation", "data-structures"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-# The site store's content addresses (Seiche's hunk seams plan, S1).
 sha2 = "0.11"
 postcard = { version = "1", default-features = false }
 

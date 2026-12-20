@@ -1,18 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Wgpu ↔ NdArray parity and timing for the burn lowering (burn brief
-//! Lane 1, `field-burn-wgpu`). Parity tests need a working GPU adapter;
-//! the timing test is `#[ignore]`d — run it explicitly:
-//!
-//! ```bash
-//! cargo test -p numen --features field-burn-wgpu --release \
-//!     -- --ignored timing --nocapture
-//! ```
-
 use super::*;
 use crate::ast::{ScalarField, VectorField};
 use burn::tensor::Device;
@@ -25,8 +10,6 @@ fn gpu_device() -> Device {
     Device::wgpu(burn::tensor::DeviceKind::DiscreteGpu(0))
 }
 
-/// A composition that exercises Gaussian, Linear, Mul, Scale, and Add in
-/// one program: gaussian(0,0,σ=10) + 0.25·(x·linear(2,-3,1)).
 fn scalar_program() -> ScalarField {
     ScalarField::Add(
         Box::new(ScalarField::gaussian_at(0.0, 0.0, 10.0)),
@@ -40,7 +23,6 @@ fn scalar_program() -> ScalarField {
     )
 }
 
-/// Gradient of a gaussian plus a perpendicular constant swirl.
 fn vector_program() -> VectorField {
     VectorField::Add(
         Box::new(VectorField::Gradient(Box::new(ScalarField::gaussian_at(
@@ -54,7 +36,6 @@ fn vector_program() -> VectorField {
 }
 
 fn points(n: usize) -> Vec<(f32, f32)> {
-    // Deterministic spread; no RNG needed for parity or timing.
     (0..n)
         .map(|i| {
             let t = i as f32;
@@ -99,7 +80,7 @@ fn approx(a: &[f32], b: &[f32], eps: f32) -> bool {
 #[test]
 fn scalar_parity_ndarray_wgpu() {
     let f = scalar_program();
-    let pts = points(257); // odd size: no accidental tile alignment
+    let pts = points(257);
     let cpu = run_scalar(&f, &pts, &cpu_device());
     let gpu = run_scalar(&f, &pts, &gpu_device());
     assert!(
@@ -120,10 +101,6 @@ fn vector_parity_ndarray_wgpu() {
     assert!(approx(&cy, &gy, 1.0e-3), "y diverged");
 }
 
-/// CPU-vs-GPU timing across batch sizes, including device→host readback
-/// (forces come back to the host in today's architecture, so readback is
-/// part of the honest number). GPU gets one warmup pass per size so kernel
-/// compilation is not billed to the steady state.
 #[test]
 #[ignore]
 fn timing_scalar_cpu_vs_gpu() {

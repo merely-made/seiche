@@ -4,7 +4,6 @@ fn keys(n: usize) -> Vec<NodeKey> {
     (0..n).map(NodeKey::new).collect()
 }
 
-/// 0-1-2-3 path, 4 isolated, a double edge 2-3.
 fn sample() -> (Vec<NodeKey>, Vec<(NodeKey, NodeKey)>) {
     let k = keys(5);
     let edges = vec![(k[0], k[1]), (k[1], k[2]), (k[2], k[3]), (k[2], k[3])];
@@ -66,7 +65,6 @@ fn depths_follow_the_edges() {
         .collect();
     assert_eq!(focus[1], 0);
     assert_eq!(focus[2], 1);
-    // A focus outside the view reads the roots' depths.
     assert_eq!(focus_depths(&k, &e, NodeKey::new(99)), root_depths(&k, &e));
 }
 
@@ -75,13 +73,11 @@ fn the_spanning_tree_and_hop_distances_follow_the_undirected_view() {
     let (k, e) = sample();
     assert_eq!(spanning_edges(&k, &e).len(), 3);
     let hops = hop_distances(&k, &e);
-    // The doubled pair is half a hop apart.
     let d23 = hops
         .iter()
         .find(|(a, b, _)| (*a, *b) == (k[2], k[3]))
         .unwrap()
         .2;
     assert!((d23 - 0.5).abs() < 1e-6);
-    // The isolated node reaches nothing.
     assert!(hops.iter().all(|(a, b, _)| *a != k[4] && *b != k[4]));
 }

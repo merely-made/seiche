@@ -1,8 +1,3 @@
-# cargo-deny configuration for seiche.
-#
-# Duplicates are denied (Mark, 2026-11-12: "no duplicates. latest releases or an
-# argument why"): each [[bans.skip]] names the holder and what removes it.
-
 [bans]
 multiple-versions = "deny"
 

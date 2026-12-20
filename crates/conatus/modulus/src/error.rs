@@ -1,11 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The refusals a brick map returns. Split out of `lib.rs` to keep it
-//! under the workspace's per-file size ceiling.
-
 use std::{error::Error, fmt};
 
 use crate::BrickKey;
@@ -19,20 +11,14 @@ pub enum BrickMapError {
     PointerVolumeOverflow {
         pointer_extent: [u32; 3],
     },
-    /// A retargeted selection's bounding box outgrew the fixed pointer
-    /// volume.
     ExtentExceeded {
         extent: [u32; 3],
         maximum: [u32; 3],
     },
-    /// A capacity-fixed pointer volume has an axis past the host's largest
-    /// 3D texture edge.
     TextureDimensionExceeded {
         pointer_extent: [u32; 3],
         maximum: u32,
     },
-    /// A changed selection was offered without advancing the projection
-    /// revision.
     ProjectionNotAdvanced {
         current: u64,
         offered: u64,
@@ -51,19 +37,14 @@ pub enum BrickMapError {
         actual: usize,
         expected: usize,
     },
-    /// A content grid past the content map's page edge on an axis.
     ContentTooLarge {
         grid: [u32; 3],
         page_edge: u32,
     },
-    /// A pointer pool past the texture edge `maximum`, or one that cannot be
-    /// cut into pages: its edge is not the page edge times a power of two.
     PoolExceeded {
         pool_edge: u32,
         maximum: u32,
     },
-    /// A content map whose last row, counted from the atlas's first, is past
-    /// the rows the limits allow.
     RowsExceeded {
         rows: u32,
         maximum: u32,

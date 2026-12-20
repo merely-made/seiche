@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! S3's done-conditions over seeded draws: shared voxel shapes and explicit
-//! mass, each beside a control.
-
 use sha2::{Digest, Sha256};
 
 use super::*;
@@ -29,7 +20,6 @@ fn unit(seed: u64, domain: &str, values: &[u64]) -> f32 {
     (draw(seed, domain, values) % 1_000_001) as f32 / 1_000_000.0
 }
 
-/// Drawn content: a drawn size up to `cap` a side, a drawn share solid.
 fn content(seed: u64, i: u64, cap: u64) -> Vec<[i32; 3]> {
     let size = [0, 1, 2].map(|k| 1 + draw(seed, "size", &[i, k]) % cap);
     let mut cells = Vec::new();
@@ -98,7 +88,6 @@ fn a_thousand_bodies_hold_one_shape() {
             .iter()
             .all(|collider| world.backend.shares_shape(*collider, shape))
     );
-    // Control: an owned grid of the same cells is its own allocation.
     let other = world.insert_shape(grid(content(1, 0, 64))).unwrap();
     assert!(!world.backend.shares_shape(colliders[0], other));
 }
@@ -192,7 +181,6 @@ fn editing_one_shared_collider_leaves_the_others() {
     assert_eq!(read(&world, ids[2]), sorted);
     assert!(world.backend.shares_shape(ids[0], shape));
     assert!(!world.backend.shares_shape(ids[1], shape));
-    // A later body on the shape holds the original cells.
     let later = world
         .spawn(BodyDesc::fixed().with_collider(ColliderDesc::new(ColliderShape::Shared { shape })))
         .unwrap();
@@ -216,7 +204,6 @@ fn a_removed_shape_keeps_its_colliders_and_refuses_new_ones() {
     for _ in 0..300 {
         world.step(DT).unwrap();
     }
-    // It landed on the slab rather than falling through.
     let y = world.state(body).unwrap().transform.translation[1];
     assert!((-0.5..3.0).contains(&y), "fell to {y}");
     let revision = world.revision();
@@ -230,8 +217,6 @@ fn a_removed_shape_keeps_its_colliders_and_refuses_new_ones() {
     assert_eq!((world.revision(), world.len()), (revision, count));
 }
 
-/// A drawn positive-definite tensor: drawn principal moments turned by a
-/// drawn rotation, as (xx, yy, zz, xy, xz, yz).
 fn tensor(seed: u64, i: u64) -> [f32; 6] {
     let moments = [0, 1, 2].map(|k| 0.2 + unit(seed, "moment", &[i, k]) * 4.0);
     let q = {
@@ -310,7 +295,6 @@ fn explicit_mass_is_the_body_s_mass() {
             );
         }
     }
-    // Control: without explicit mass, density times volume.
     let mut world = BodyWorld::new([0.0; 3]);
     let body = world
         .spawn(
@@ -331,12 +315,9 @@ fn an_off_centre_mass_tips_toward_its_side() {
         let offset = side * (0.05 + unit(7, "offset", &[i]) * 0.3);
         let mut world = BodyWorld::default();
         world.spawn(slab()).unwrap();
-        // A unit cube standing on its bottom edge along z, balanced if uniform.
         let quarter = std::f32::consts::FRAC_PI_8;
         let rotation = [0.0, 0.0, quarter.sin(), quarter.cos()];
         let h = std::f32::consts::SQRT_2 * 0.5;
-        // The offset in body axes that lies along world x: turned back by
-        // the body's eighth turn about z.
         let r = std::f32::consts::FRAC_1_SQRT_2;
         let local = [offset * r, -offset * r, 0.0];
         let body = world
@@ -362,7 +343,6 @@ fn an_off_centre_mass_tips_toward_its_side() {
                 break;
             }
         }
-        // Toward +x is a turn about -z.
         assert!(turned * side < 0.0, "offset {offset} turned {turned}");
     }
 }
@@ -441,7 +421,6 @@ fn refused_shapes_and_masses_change_nothing() {
     assert_eq!(world.states(), states);
     assert_eq!(world.shape_count(), 1);
     assert_eq!(world.len(), 1);
-    // Control: the valid mass is accepted.
     world
         .spawn(
             BodyDesc::dynamic()

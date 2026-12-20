@@ -1,25 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The owner's side of the coupling-entry relay.
-//!
-//! An entry handler is a closure, so it cannot run on the far side of a
-//! message boundary. Offloaded, the simulation reports each entry as a
-//! [`CouplingEntryEvent`] in its update stream (`SetCouplingEntryRelay`), and
-//! this half runs the owner's handler when the events reach the host: one
-//! update later than the inline backend, which runs it inside the tick. The
-//! handler receives the same report, built here from the event and the binding
-//! the host sent, and the outcome it returns is written into the host's copy of
-//! the latest membership frame, where the inline backend has it already.
-//!
-//! Every event is dispatched once, in observation order, including those in
-//! updates a later update supersedes: only the layout is "latest wins", not the
-//! entries. An event whose coupling list the host has since replaced still
-//! resolves against the list it belonged to.
-
 use std::{collections::VecDeque, sync::Arc};
 
 use seiche_model::CouplingEntryEvent;
@@ -29,7 +7,6 @@ use crate::{
     CouplingMembershipFrame, CouplingMembershipReport, CouplingTraceSession,
 };
 
-/// One coupling list the host sent, and the barrier epoch that acknowledges it.
 struct Listing {
     generation: u64,
     epoch: u64,
@@ -40,7 +17,6 @@ pub(super) struct EntryRelay {
     handler: Option<CouplingEntryHandler>,
     listings: VecDeque<Listing>,
     generation: u64,
-    /// The session a report carries when no membership frame is at hand.
     session: CouplingTraceSession,
 }
 
@@ -51,7 +27,6 @@ impl Default for EntryRelay {
 }
 
 impl EntryRelay {
-    /// A relay for a simulation already at `generation` with `bindings` live.
     pub(super) fn starting(
         generation: u64,
         bindings: Vec<Arc<CouplingBinding>>,
@@ -73,8 +48,6 @@ impl EntryRelay {
         self.handler = handler;
     }
 
-    /// The host sent a new coupling list; the simulation numbers it one past
-    /// the last, and `epoch` is the barrier that follows the command.
     pub(super) fn listed(&mut self, epoch: u64, bindings: Vec<Arc<CouplingBinding>>) {
         self.generation = self
             .generation
@@ -87,15 +60,12 @@ impl EntryRelay {
         });
     }
 
-    /// An update acknowledging `epoch` has arrived: lists that a later,
-    /// acknowledged list replaced can no longer be named by an event.
     pub(super) fn acknowledged(&mut self, epoch: u64) {
         while self.listings.len() > 1 && self.listings[1].epoch <= epoch {
             self.listings.pop_front();
         }
     }
 
-    /// Run the handler for each event, and write its outcome into `frame`.
     pub(super) fn dispatch(
         &mut self,
         events: Vec<CouplingEntryEvent>,

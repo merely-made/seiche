@@ -1,7 +1,5 @@
-# Cargo build artifacts (`.cargo/config.toml` puts the build dir under it too).
 target/
 **/.cargo/local/
 **/.cargo/config.local.toml
 
-# No Cargo.lock is tracked; see scripts/record-resolved.sh.
 Cargo.lock

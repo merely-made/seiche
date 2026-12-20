@@ -1,7 +1,3 @@
-//! The 2-vector the force code computes with. With the engine on it is rapier's
-//! `Vector`; without, a plain pair with the operations the declarations and
-//! the law parameters use, so none of that code needs rapier to compile.
-
 #[cfg(feature = "engine")]
 pub use rapier2d::prelude::Vector;
 

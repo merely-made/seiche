@@ -1,15 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::ast::{ScalarField, VectorField};
 use crate::eval;
 use burn::tensor::Tensor;
-
-// Backend chosen per call site via Device.
 
 fn device() -> burn::tensor::Device {
     Default::default()
@@ -307,7 +299,6 @@ fn dot_matches_analytic() {
     let reg = FieldRegistry::new();
     let pts = [(0.0, 0.0), (1.0, 0.0), (3.0, 4.0)];
     let (xs, ys) = make_xs_ys(&pts);
-    // dot(coord, const(1, 2)) = x*1 + y*2
     let f = ScalarField::Dot(
         Box::new(VectorField::Coord),
         Box::new(VectorField::ConstVec { x: 1.0, y: 2.0 }),
@@ -322,7 +313,6 @@ fn dot_matches_analytic() {
 fn vector_scale_by_scalar_field() {
     let reg = FieldRegistry::new();
     let (xs, ys) = make_xs_ys(&[(2.0, 3.0), (4.0, 6.0)]);
-    // Scale ConstVec(1, 0) by CoordX -> (x, 0)
     let f = VectorField::Scale(
         Box::new(VectorField::ConstVec { x: 1.0, y: 0.0 }),
         Box::new(ScalarField::CoordX),
@@ -337,7 +327,6 @@ fn vector_scale_by_scalar_field() {
 #[test]
 fn gradient_of_mul_uses_product_rule() {
     let reg = FieldRegistry::new();
-    // f = x * y; ∇f = (y, x)
     let f = ScalarField::Mul(Box::new(ScalarField::CoordX), Box::new(ScalarField::CoordY));
     let g = VectorField::Gradient(Box::new(f));
     let pts = [(0.0, 0.0), (3.0, 5.0), (-2.0, 7.0)];
@@ -345,7 +334,6 @@ fn gradient_of_mul_uses_product_rule() {
     let (rx, ry) = lower_vector(&g, &reg, xs, ys, 0.0).unwrap();
     let ax = rx.into_data().try_to_vec::<f32>().unwrap();
     let ay = ry.into_data().try_to_vec::<f32>().unwrap();
-    // Expected: (y, x)
     assert!(approx_slice(&ax, &[0.0, 5.0, 7.0], 1.0e-5));
     assert!(approx_slice(&ay, &[0.0, 3.0, -2.0], 1.0e-5));
 }

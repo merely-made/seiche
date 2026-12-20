@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Hub gravity: everything is drawn toward the hubs.
-//!
-//! Each node is pulled toward every other node in proportion to that node's
-//! weight and inversely to distance, so heavy nodes become attractors and the
-//! picture reads hub-and-spoke. The weight is `ln(degree + 1)` from the
-//! edges unless the host supplies its own (PageRank, say). The donor's
-//! `HubGravity` extra (its constellation preset), over any law.
-
 use std::collections::HashMap;
 
 #[cfg(feature = "engine")]
@@ -29,11 +15,8 @@ use crate::{ForceContext};
 
 #[derive(Clone, Debug)]
 pub struct HubGravity {
-    /// Pull at unit distance per unit of a hub's weight.
     pub strength: f32,
     pub min_distance: f32,
-    /// The host's per-node weights; `None` reads `ln(degree + 1)` from the
-    /// edges each tick.
     weights: Option<HashMap<NodeKey, f32>>,
 }
 
@@ -48,9 +31,6 @@ impl Default for HubGravity {
 }
 
 impl HubGravity {
-    /// Use these weights instead of log degree — a node absent here weighs
-    /// nothing. Sized so the mean is about one, like log degree on a sparse
-    /// graph, they pull as the default does.
     pub fn with_weights(mut self, weights: impl IntoIterator<Item = (NodeKey, f32)>) -> Self {
         self.weights = Some(weights.into_iter().collect());
         self
@@ -94,7 +74,6 @@ impl Force for HubGravity {
 }
 
 impl HubGravity {
-    /// Each node's weight: the host's, or `ln(degree + 1)`.
     fn weights_at(&self, layout: &Layout<'_>) -> Vec<f64> {
         let degree = degrees(layout.edges);
         layout
@@ -108,11 +87,7 @@ impl HubGravity {
     }
 }
 
-/// Each node is pulled by the other's weight alone: the gradient of
-/// `s·wᵢwⱼ·ln d` in the metric of the weights (class Em; the brief's finding
-/// F-c, declared as it is, F8).
 impl Declared for HubGravity {
-    /// The pull at contact toward a body of unit weight (F80).
     fn scale(&self, _term: usize) -> Option<crate::scale::Scale> {
         Some(crate::scale::Scale {
             reference: crate::scale::Reference::Contact,
@@ -162,7 +137,6 @@ mod tests {
     use crate::{Boundary, EdgeSpring, NodeExclusion, Simulation};
     use euclid::default::Point2D;
 
-    /// Unconnected nodes end nearer a hub with the overlay than without.
     #[test]
     fn strays_gather_around_the_hub() {
         let run = |overlay: bool| {
@@ -177,7 +151,6 @@ mod tests {
                     ),
                 )
             }));
-            // Node 3 is the hub of 1, 2, 4, 5; nodes 0 and 6 are strays.
             sim.sync_edges(vec![
                 (keys[3], keys[1]),
                 (keys[3], keys[2]),
@@ -209,8 +182,6 @@ mod tests {
         );
     }
 
-    /// With host weights, the weighted node is the attractor even when it has
-    /// no edges at all.
     #[test]
     fn host_weights_name_the_hub() {
         let keys: Vec<NodeKey> = (0..3).map(NodeKey::new).collect();

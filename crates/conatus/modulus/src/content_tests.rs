@@ -1,16 +1,8 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! S4's admission and layout done-conditions over seeded draws.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use crate::BrickMap;
 
-/// splitmix64 over a seed and a domain, so every run draws the same.
 fn draw(seed: u64, domain: u64, values: &[u64]) -> u64 {
     let mut state = seed ^ domain.wrapping_mul(0x9E37_79B9_7F4A_7C15);
     for value in values {
@@ -26,8 +18,6 @@ fn mix(mut z: u64) -> u64 {
     z ^ (z >> 31)
 }
 
-/// A drawn population of contents: grids up to `page` bricks a side, a
-/// drawn share of air bricks, each voxel's material drawn.
 struct Population {
     contents: Vec<([u8; 32], [u32; 3])>,
     bricks: BTreeMap<([u8; 32], [u32; 3]), Vec<u8>>,
@@ -95,7 +85,6 @@ fn limits() -> AtlasLimits {
     }
 }
 
-/// The invariants every map holds after every retarget.
 fn check(map: &ContentMap, population: &Population, seed: u64) {
     let mut slots = BTreeSet::new();
     let mut boxes: Vec<([u32; 3], u32)> = Vec::new();
@@ -110,7 +99,6 @@ fn check(map: &ContentMap, population: &Population, seed: u64) {
             assert!(apart, "page boxes overlap");
         }
         boxes.push((*page, edge));
-        // Drawn voxels and every brick's corners read as the source.
         let extent = grid.map(|g| g * 8);
         let mut voxels: Vec<[u32; 3]> = (0..64)
             .map(|i| {
@@ -128,7 +116,6 @@ fn check(map: &ContentMap, population: &Population, seed: u64) {
                 population.material(*address, voxel)
             );
         }
-        // Control: outside the grid is air.
         assert_eq!(map.material_at(*address, extent.map(|e| e as i32)), 0);
         assert_eq!(map.material_at(*address, [-1, 0, 0]), 0);
     }
@@ -162,7 +149,6 @@ fn admission_under_churn_keeps_its_invariants() {
                 "same inputs, same assignment"
             );
             check(&map, &population, seed);
-            // A content resident across the call never moved.
             for (address, held) in &map.resident {
                 if let Some(previous) = before.get(address)
                     && !loaded.contains(address)
@@ -170,7 +156,6 @@ fn admission_under_churn_keeps_its_invariants() {
                     assert_eq!(held, previous);
                 }
             }
-            // Each skipped content would not fit with everything after it gone.
             let mut seen = BTreeSet::new();
             let order: Vec<_> = wanted.iter().filter(|(a, _)| seen.insert(*a)).collect();
             for (index, (address, grid)) in order.iter().enumerate() {
@@ -192,7 +177,6 @@ fn admission_under_churn_keeps_its_invariants() {
             }
         }
         assert!(skipped_seen > 0, "no draw ever filled the map");
-        // Evicting everything merges the pool back to whole pages.
         map.retarget(BrickProjectionRevision(100), [], population.source())
             .unwrap();
         assert!(map.pages.whole());
@@ -331,7 +315,6 @@ fn terrain_and_content_slot_boxes_are_disjoint_in_one_atlas() {
             assert!((0..3).all(|k| origin[k] + 8 <= shared[k]));
             assert!(boxes.insert(origin), "a content slot box is a terrain one");
         }
-        // Control: the slot past the map's rows is not its own.
         assert!(
             content
                 .slot_origin(first + content.rows * ROW_SLOTS)

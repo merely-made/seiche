@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Bounded specification execution (F195). Hosts resolve catalog terms and
-//! channels, and supply their existing fixed-step controller. This loop owns
-//! the step count and result ordering; it reads no clock, draws no frames and
-//! makes no claim that reaching a bound means the layout rested.
-
 use euclid::default::Point2D;
 
 use crate::{NodeKey, spec::DynamicsSpec};
@@ -24,13 +13,9 @@ pub enum SettleEnd {
 pub struct SettleReport {
     pub steps: u32,
     pub end: SettleEnd,
-    /// Stable key order, in the arrangement's local coordinates.
     pub positions: Vec<(NodeKey, Point2D<f32>)>,
 }
 
-/// The binding host's already resolved inputs and controller. `step_fixed`
-/// advances exactly one nominal simulation tick, including role returns and
-/// schedule accounting. Its stopping decision must not depend on host time.
 pub trait DynamicsRunner {
     type Error;
 
@@ -67,9 +52,6 @@ impl<E: std::error::Error + 'static> std::error::Error for SettleError<E> {
     }
 }
 
-/// Execute at most `bound` fixed steps. Zero returns the bound input positions
-/// without advancing. The caller supplies the bound; no unmeasured default is
-/// installed. A living law's bounded snapshot remains usable by a live host.
 pub fn settle<R: DynamicsRunner>(
     spec: &DynamicsSpec,
     inputs: &mut R,

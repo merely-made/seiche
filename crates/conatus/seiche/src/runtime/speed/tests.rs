@@ -1,22 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The dial's receipts: one trajectory at every speed (two 1x runs agreeing
-//! first, and a different-dt run as the positive control), settle budgets in
-//! ticks, slow motion drawn between ticks, and fast-forward under a budget
-//! (with a cheaper tick the budget does not bind as the control), inside it
-//! on a coarse clock only with the gate's margin (without, it overruns).
-//!
-//! Bit identity needs reproducible forces. `NodeExclusion` and
-//! `BarnesHutRepulsion` summed in `HashMap` order until 2026-10-04 ("Sum in
-//! key order"); [`every_force_is_reproducible_run_to_run`] holds every force
-//! set to it now. The trajectory receipts run Springs and Charge (the two
-//! that were not), LinLog, and Anneal, whose seeded walk and per-tick cooling
-//! change on any extra or missing tick.
-
 use std::cell::Cell;
 use std::time::Duration;
 
@@ -64,7 +45,6 @@ fn forces(set: Set) -> Vec<Box<dyn Force>> {
     }
 }
 
-/// A golden-angle spiral with ring and chord edges, inserted in key order.
 fn bodies() -> Simulation {
     let mut sim = Simulation::new();
     sim.sync_nodes(
@@ -99,7 +79,6 @@ fn sim(set: Set) -> Simulation {
     sim
 }
 
-/// Positions sorted by key, as bits.
 fn bits(view: &LayoutView) -> Vec<(usize, u32, u32)> {
     let mut out: Vec<_> = view
         .positions()
@@ -109,8 +88,6 @@ fn bits(view: &LayoutView) -> Vec<(usize, u32, u32)> {
     out
 }
 
-/// Settle `TICKS` at `speed` frame by frame until the budget is spent;
-/// returns the frames it took, the ticks run, and the final positions.
 fn settle_at(set: Set, speed: Speed) -> (u32, u64, Vec<(usize, u32, u32)>) {
     let sim = sim(set);
     let mut view = sim.view();
@@ -124,7 +101,6 @@ fn settle_at(set: Set, speed: Speed) -> (u32, u64, Vec<(usize, u32, u32)>) {
     (frames, physics.pace().ticks, bits(&view))
 }
 
-/// The same through the elapsed driver at 60 Hz frames.
 fn settle_elapsed_at(set: Set, speed: Speed) -> (u64, Vec<(usize, u32, u32)>) {
     let sim = sim(set);
     let mut view = sim.view();
@@ -158,8 +134,6 @@ fn speeds_clamp_to_the_ruled_range_in_thousandths() {
 #[test]
 fn one_trajectory_at_every_speed_and_a_different_dt_differs() {
     for set in [Set::Springs, Set::Charge, Set::LinLog, Set::Anneal] {
-        // Two real-time runs agree bit for bit, or no comparison across
-        // speeds would mean anything.
         let (frames_1x, ticks_1x, at_1x) = settle_at(set, Speed::REAL_TIME);
         assert_eq!(
             settle_at(set, Speed::REAL_TIME).2,
@@ -168,8 +142,6 @@ fn one_trajectory_at_every_speed_and_a_different_dt_differs() {
         );
         let (frames_slow, ticks_slow, slow) = settle_at(set, Speed::from_factor(0.2));
         let (frames_fast, ticks_fast, fast) = settle_at(set, Speed::from_factor(50.0));
-        // Settle budgets count ticks: every speed runs exactly the budget,
-        // over five times the frames at 0.2x and a fiftieth at 50x.
         assert_eq!(
             (ticks_1x, ticks_slow, ticks_fast),
             (600, 600, 600),
@@ -188,8 +160,6 @@ fn one_trajectory_at_every_speed_and_a_different_dt_differs() {
             assert_eq!(positions, at_1x, "{set:?}: elapsed at {speed}x left it");
         }
 
-        // Positive control: the same simulated ten seconds at dt = 1/30 must
-        // not land on the same bits, or the comparisons above could not fail.
         let mut other = sim(set);
         for _ in 0..TICKS / 2 {
             other.tick(1.0 / 30.0);
@@ -222,10 +192,7 @@ fn slow_motion_draws_every_frame_and_steps_every_fifth() {
         assert_ne!(drawn, last, "frame {frame} drew nothing new");
         last = drawn;
     }
-    // The lead tick on the first frame, then one every fifth.
     assert_eq!(stepped, vec![1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50]);
-    // Draw only: the simulation under the drawing is the 1x trajectory at the
-    // same tick, here the eleventh, and the drawing sits a tick behind it.
     let mut reference = self::sim(Set::LinLog);
     for _ in 0..11 {
         reference.tick(TICK_DT);
@@ -248,8 +215,6 @@ fn slow_motion_draws_every_frame_and_steps_every_fifth() {
     assert!((0.18..=0.22).contains(&reached), "reached {reached}");
 }
 
-/// A host that resets elapsed time before each deterministic frame (the
-/// canvas's `frame`) keeps the slow speed's fraction.
 #[test]
 fn resetting_elapsed_time_keeps_a_deterministic_fraction() {
     let sim = sim(Set::LinLog);
@@ -285,12 +250,10 @@ thread_local! {
     static NOW_US: Cell<u64> = const { Cell::new(0) };
 }
 
-/// Virtual time that only a tick advances: `Costly` adds its cost to it.
 fn virtual_clock() -> Duration {
     Duration::from_micros(NOW_US.with(Cell::get))
 }
 
-/// A force that costs `us` microseconds of virtual time a tick.
 struct Costly {
     us: u64,
 }
@@ -321,13 +284,10 @@ fn costly(us: u64, budget: Duration, speed: f32) -> (Physics, LayoutView) {
     (physics, view)
 }
 
-/// The virtual clock read in 100 us steps, as a browser's `performance.now`.
 fn grained_clock() -> Duration {
     Duration::from_micros(NOW_US.with(Cell::get) / 100 * 100)
 }
 
-/// A force costing `base` us of virtual time a tick, and every `every`th
-/// tick `dear`.
 struct Uneven {
     base: u64,
     dear: u64,
@@ -354,8 +314,6 @@ impl Force for Uneven {
     }
 }
 
-/// Twelve 50x frames under an 8 ms budget on the grained clock, the 40th
-/// tick of each dearer: per frame, how far stepping ran past the budget.
 fn overruns_at(margin: Duration) -> Vec<i64> {
     NOW_US.with(|now| now.set(0));
     let mut sim = sim(Set::LinLog);
@@ -387,10 +345,6 @@ fn overruns_at(margin: Duration) -> Vec<i64> {
         .collect()
 }
 
-/// A tick the forecast saw at 200 us reads 400 (ruled 2026-10-04, "Gate
-/// keeps a forecast margin"): with a margin of two clock steps every frame
-/// stays within its budget plus the clock's 100 us grain. Control: with the
-/// margin at 0 every frame admits that tick last and runs 200 us over.
 #[test]
 fn the_margin_keeps_a_dearer_tick_inside_the_budget_and_the_grain() {
     let kept = overruns_at(Duration::from_micros(200));
@@ -406,7 +360,6 @@ fn fast_forward_stops_at_the_budget_and_reports_the_speed_it_reached() {
         max_steps: 3,
     };
     let budget = Duration::from_millis(8);
-    // A 1 ms tick against an 8 ms budget at 50x: eight ticks a frame.
     let (mut physics, mut view) = costly(1_000, budget, 50.0);
     for _ in 0..8 {
         let report = physics.advance_elapsed(&mut view, TICK_DURATION, config);
@@ -419,8 +372,6 @@ fn fast_forward_stops_at_the_budget_and_reports_the_speed_it_reached() {
     assert!((reached - 8.0).abs() < 1e-3, "reached {reached}");
     assert!(physics.pace().budget_bound);
 
-    // Control: a 0.1 ms tick fits fifty in the same budget; nothing binds and
-    // the speed reached is the speed asked.
     let (mut physics, mut view) = costly(100, budget, 50.0);
     for _ in 0..8 {
         let report = physics.advance_elapsed(&mut view, TICK_DURATION, config);
@@ -430,8 +381,6 @@ fn fast_forward_stops_at_the_budget_and_reports_the_speed_it_reached() {
     }
     assert!((physics.pace().effective_speed.unwrap() - 50.0).abs() < 1e-3);
 
-    // A tick dearer than the whole budget: 50x still runs what 1x would in a
-    // three-tick frame, never fewer.
     let (mut physics, mut view) = costly(20_000, budget, 50.0);
     let report = physics.advance_elapsed(&mut view, TICK_DURATION * 3, config);
     assert_eq!((report.steps, report.budget_bound), (3, true));
@@ -439,14 +388,11 @@ fn fast_forward_stops_at_the_budget_and_reports_the_speed_it_reached() {
     let report = physics.advance_elapsed(&mut view, TICK_DURATION * 3, config);
     assert_eq!((report.steps, report.budget_bound), (3, false));
 
-    // At real time the budget does not apply: the 1x caps govern alone.
     let (mut physics, mut view) = costly(1_000, Duration::ZERO, 1.0);
     let report = physics.advance_elapsed(&mut view, TICK_DURATION * 3, config);
     assert_eq!((report.steps, report.budget_bound), (3, false));
 }
 
-/// Max runs as many ticks as the budget allows, past 50x when the ticks are
-/// cheap; with no budget it runs at 50x (the control: it cannot run away).
 #[test]
 fn uncapped_runs_until_the_budget_is_spent() {
     let config = ElapsedStepConfig {
@@ -460,7 +406,6 @@ fn uncapped_runs_until_the_budget_is_spent() {
 
     let (mut max, mut view) = costly(100, budget, 50.0);
     max.set_speed(Speed::UNCAPPED);
-    // Six frames of 80 stay inside the 600-tick settle.
     for _ in 0..6 {
         let report = max.advance_elapsed(&mut view, TICK_DURATION, config);
         assert_eq!((report.steps, report.budget_bound), (80, true));
@@ -470,7 +415,6 @@ fn uncapped_runs_until_the_budget_is_spent() {
     assert!((reached - 80.0).abs() < 1e-3, "reached {reached}");
     assert!(Speed::UNCAPPED.factor().is_infinite());
 
-    // Control: no budget installed, Max steps at 50x.
     let sim = sim(Set::LinLog);
     let mut view = sim.view();
     let mut unbudgeted = Physics::inline(sim, TICKS);
@@ -555,7 +499,6 @@ fn the_actor_draws_between_ticks_in_slow_motion() {
     }
     let ticks = physics.pace().ticks;
     assert!(ticks >= 8, "only {ticks} ticks in ten seconds");
-    // Five intervals a tick, each its own drawing: well over two per tick.
     assert!(
         u64::from(drawings) > 2 * ticks,
         "{drawings} drawings over {ticks} ticks"

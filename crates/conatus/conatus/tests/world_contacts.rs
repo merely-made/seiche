@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! `BodyWorld::contacts` (rulings C1 to C4 of 2026-10-09): every shape pair,
-//! the prediction honoured at its edges, records on the world collider's side.
-
 use conatus::{
     BodyDesc, BodyError, BodyWorld, ColliderDesc, ColliderId, ColliderShape, ShapeContact,
     SpatialFilter, Transform, VoxelEdit,
@@ -31,7 +22,6 @@ fn block_cells() -> Vec<[i32; 3]> {
     cells
 }
 
-/// World shapes with their top at y = 0, centred on x = z = 0.
 fn world_shapes() -> Vec<(&'static str, ColliderShape, [f32; 3])> {
     vec![
         ("sphere", ColliderShape::sphere(0.5), [0.0, -0.5, 0.0]),
@@ -57,7 +47,6 @@ fn world_shapes() -> Vec<(&'static str, ColliderShape, [f32; 3])> {
     ]
 }
 
-/// Query shapes with their bottom at y = gap.
 fn query_shape(name: &str, gap: f32) -> (ColliderShape, Transform) {
     let at = |y: f32| Transform::from_translation([0.0, y, 0.0]);
     match name {
@@ -91,9 +80,6 @@ fn world_with(shape: ColliderShape, at: [f32; 3]) -> (BodyWorld, ColliderId) {
     (world, ColliderId::new(body, 0))
 }
 
-/// Every pair, at gaps either side of three predictions: found exactly when
-/// the gap is within the prediction, every record within it, on the world
-/// collider's top face and pointing up out of it.
 #[test]
 fn the_prediction_means_what_it_says_for_every_pair() {
     let edge = 1.0 / 512.0;
@@ -104,7 +90,6 @@ fn the_prediction_means_what_it_says_for_every_pair() {
             &[-0.0625, 0.0, 0.0625, 0.125 - edge, 0.125],
             &[0.125 + edge, 0.25],
         ),
-        // The gaps measured missing before compensation (M5, 2026-10-09).
         (0.1, &[0.04, 0.05, 0.09], &[0.11]),
     ];
     let mut checked = 0;
@@ -191,7 +176,6 @@ fn the_probe_case_reports_one_point_on_the_voxel_top() {
 
 #[test]
 fn a_point_beyond_the_prediction_is_dropped() {
-    // Parry returned a capsule point at +0.3 for prediction 0 (M5).
     let (world, _) = world_with(
         ColliderShape::VoxelGrid {
             cell_size: [1.0; 3],
@@ -231,7 +215,6 @@ fn records_follow_a_moved_and_turned_collider() {
             )
             .unwrap();
         world.refresh_queries();
-        // A rotated box's top is at 0.5 (quarter turn about z or x) or 1.0.
         let top = if rotation[3] == 1.0 { 1.0 } else { 0.5 };
         let [x, y, z] = translation;
         let ball = ColliderShape::sphere(0.25);
@@ -253,8 +236,6 @@ fn records_follow_a_moved_and_turned_collider() {
 
 #[test]
 fn records_do_not_depend_on_how_the_grid_was_built() {
-    // Steps of one to three cells across the grid's internal 8-cell chunk
-    // boundaries, so a box pressed in meets several faces in several chunks.
     let mut steps = Vec::new();
     for x in 5..11 {
         for z in 5..11 {

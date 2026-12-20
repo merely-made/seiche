@@ -1,28 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Pure-Rust evaluator for numen field expressions.
-//!
-//! Walks the AST recursively. Closed forms are used for known kernels
-//! (Gaussian, Linear, Disk, analytic gradient where available); arbitrary
-//! compositions fall through to a finite-difference gradient.
-//!
-//! This is the default backend. The optional Burn backend lowers an entire
-//! expression to a fused tensor program for vectorised evaluation across many
-//! points: `field-burn` selects portable ndarray, and `field-burn-wgpu` selects
-//! WGPU. See `lower_burn`.
-
 use crate::ast::{Falloff, ScalarField, VectorField};
 use crate::registry::{FieldDef, FieldRegistry};
 
-/// Evaluate a scalar field at `(x, y, t)`.
-///
-/// Returns `0.0` for `Sample`s that point at a missing or wrong-typed entry
-/// in the registry (warnings should be surfaced by the host's diagnostics
-/// layer, not panics here).
 pub fn eval_scalar(field: &ScalarField, registry: &FieldRegistry, x: f32, y: f32, t: f32) -> f32 {
     match field {
         ScalarField::Const(c) => *c,
@@ -78,7 +56,6 @@ pub fn eval_scalar(field: &ScalarField, registry: &FieldRegistry, x: f32, y: f32
     }
 }
 
-/// Evaluate a vector field at `(x, y, t)`.
 pub fn eval_vector(
     field: &VectorField,
     registry: &FieldRegistry,
@@ -115,8 +92,6 @@ pub fn eval_vector(
     }
 }
 
-/// Gradient of a scalar field at `(x, y, t)`. Uses analytic forms where
-/// known and falls back to central finite differences otherwise.
 pub fn grad_scalar(
     field: &ScalarField,
     registry: &FieldRegistry,
@@ -152,7 +127,6 @@ pub fn grad_scalar(
             let (ax, ay) = grad_scalar(a, registry, x, y, t);
             (-ax, -ay)
         },
-        // Mul, Dot, Disk, Sample fall back to finite differences.
         _ => grad_finite_diff(field, registry, x, y, t),
     }
 }
@@ -270,7 +244,6 @@ mod tests {
                 Box::new(ScalarField::Const(3.0)),
             )),
         );
-        // 2 + x * 3 at x=4 -> 14
         assert_eq!(eval_scalar(&f, &reg, 4.0, 0.0, 0.0), 14.0);
     }
 
@@ -309,7 +282,6 @@ mod tests {
     fn analytic_gradient_of_gaussian_points_inward() {
         let reg = FieldRegistry::new();
         let f = ScalarField::gaussian_at(0.0, 0.0, 10.0);
-        // At x>0, gradient should point in -x direction (toward the peak at 0).
         let (gx, gy) = grad_scalar(&f, &reg, 5.0, 0.0, 0.0);
         assert!(gx < 0.0);
         assert!(approx(gy, 0.0, 1.0e-6));
@@ -328,7 +300,6 @@ mod tests {
 
     #[test]
     fn finite_diff_gradient_for_unknown_form() {
-        // Mul(CoordX, CoordY) = x*y; gradient = (y, x)
         let reg = FieldRegistry::new();
         let f = ScalarField::Mul(Box::new(ScalarField::CoordX), Box::new(ScalarField::CoordY));
         let (gx, gy) = grad_scalar(&f, &reg, 3.0, 5.0, 0.0);
@@ -371,7 +342,6 @@ mod tests {
             Box::new(VectorField::ConstVec { x: 1.0, y: 2.0 }),
             Box::new(VectorField::ConstVec { x: 3.0, y: 4.0 }),
         );
-        // 1*3 + 2*4 = 11
         assert_eq!(eval_scalar(&f, &reg, 0.0, 0.0, 0.0), 11.0);
     }
 

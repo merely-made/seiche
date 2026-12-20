@@ -1,16 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use crate::NodeKey;
 use euclid::default::Point2D;
 
 use crate::*;
 
-/// Every catalog scene loads its bodies (under the cap) without disturbing a node, and reports
-/// the perpetual flag the spec declared.
 #[test]
 fn catalog_scenes_load_and_report_perpetual() {
     let cases: [(SceneSpec, bool); 11] = [
@@ -54,11 +46,8 @@ fn catalog_scenes_load_and_report_perpetual() {
     }
 }
 
-/// A settling scene comes to rest (its dynamic bodies stop moving); a perpetual scene keeps
-/// drifting. Position deltas over a window stand in for "still moving".
 #[test]
 fn perpetual_drifts_while_settling_scene_comes_to_rest() {
-    // Pyramid: settles. Sample positions, run, then confirm a later window is near-still.
     let mut settle = Simulation::new();
     settle.load_scene(&pyramid_scene());
     for _ in 0..600 {
@@ -75,7 +64,6 @@ fn perpetual_drifts_while_settling_scene_comes_to_rest() {
         "pyramid should be at rest (moved {settled_motion})"
     );
 
-    // Drift: still moving after the same long run (perpetual + near-zero damping).
     let mut drift = Simulation::new();
     drift.load_scene(&drift_scene());
     for _ in 0..600 {
@@ -93,9 +81,6 @@ fn perpetual_drifts_while_settling_scene_comes_to_rest() {
     );
 }
 
-/// The rope joints anchor the chain: instead of the eight links falling away forever under
-/// gravity, they hang ~chain-length below the fixed anchor. (Without joints the links would be
-/// thousands of px down after this run.)
 #[test]
 fn chain_joints_anchor_the_links() {
     let mut sim = Simulation::new();
@@ -111,16 +96,12 @@ fn chain_joints_anchor_the_links() {
         max_y < 500.0,
         "rope joints should anchor the chain, not let it fall away (max_y {max_y})"
     );
-    // ...and it hangs below the anchor (it swung down from the horizontal start).
     assert!(
         max_y > 0.0,
         "the chain should hang below the anchor (max_y {max_y})"
     );
 }
 
-/// The mixer's revolute motor actually turns the paddle: its rotation advances over a run
-/// (proving the motor drives it, not just gravity / contacts). `scene_bodies` walks a HashMap so
-/// it is unordered; the paddle is the scene's only Hull body, so pick it by shape.
 #[test]
 fn mixer_motor_spins_the_paddle() {
     let mut sim = Simulation::new();
@@ -142,9 +123,6 @@ fn mixer_motor_spins_the_paddle() {
     );
 }
 
-/// The bridge bows under load: the planks are the Hull bodies, and the loaded span sags so the
-/// lowest plank ends up well below the deck line (y=0) it started on, while the end posts keep it
-/// from dropping away. (A jointless plank row would just fall.)
 #[test]
 fn bridge_sags_under_the_dropped_weight() {
     let mut sim = Simulation::new();

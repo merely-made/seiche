@@ -1,40 +1,15 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Observables over a layout: the numbers a composition's receipt reads.
-//!
-//! [`separation`] is [`Observable::Separation`](crate::Observable): the mean
-//! distance between group centroids over the mean spread within a group, the
-//! statistic G2 measured Group pull with (G2's `separation`, mean pairwise
-//! centroid distance over mean per-group RMS radius). [`group_stress`] is
-//! how well a layout keeps each group's own edge structure: Kamada–Kawai
-//! stress over the pairs a group's internal edges connect, at the scale that
-//! fits best, so a layout drawn larger or smaller is not penalized for it.
-//!
-//! Plan: `design_docs/archive_docs/2026-10-28/2026-10-02_dynamics_grammar_plan.md`, G3.
-
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use crate::NodeKey;
 
-/// Groups apart against groups spread, as one ratio and its parts.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Separation {
-    /// Mean distance between two groups' centroids, over every pair.
     pub gap: f64,
-    /// Mean RMS distance of a group's members from its centroid.
     pub spread: f64,
-    /// `gap / spread`: above 1 when groups sit farther apart than they spread.
     pub ratio: f64,
-    /// The closest pair of centroids, a stricter reading printed beside it.
     pub nearest_gap: f64,
 }
 
-/// [`Separation`] of `groups` (a group per node) at `positions`. Nodes with
-/// no group, and groups with no member placed, are left out.
 pub fn separation(
     positions: &[(NodeKey, (f64, f64))],
     groups: &HashMap<NodeKey, u32>,
@@ -84,11 +59,6 @@ pub fn separation(
     }
 }
 
-/// Scale-free stress inside groups: over every pair a group's internal edges
-/// connect, `Σ (α·d/h − 1)² / N` with `h` the hop distance inside the group,
-/// `d` the layout distance and `α` the best-fitting scale, one `α` for the
-/// whole layout. Zero is every pair at its hop distance times one length;
-/// higher is worse. `None` with no connected pair.
 pub fn group_stress(
     positions: &[(NodeKey, (f64, f64))],
     edges: &[(NodeKey, NodeKey)],
@@ -101,9 +71,6 @@ pub fn group_stress(
     scaled_stress(&pairs)
 }
 
-/// The same with each group fitting its own `α`, averaged over groups with
-/// a connected pair: a group drawn larger or smaller than another is not
-/// penalized for it.
 pub fn group_stress_each(
     positions: &[(NodeKey, (f64, f64))],
     edges: &[(NodeKey, NodeKey)],
@@ -116,7 +83,6 @@ pub fn group_stress_each(
     (!each.is_empty()).then(|| each.iter().sum::<f64>() / each.len() as f64)
 }
 
-/// `Σ (α·d/h − 1)² / N` at the `α` that minimizes it, `α = Σ(d/h) / Σ(d/h)²`.
 fn scaled_stress(pairs: &[(f64, f64)]) -> Option<f64> {
     if pairs.is_empty() {
         return None;
@@ -134,8 +100,6 @@ fn scaled_stress(pairs: &[(f64, f64)]) -> Option<f64> {
     )
 }
 
-/// Every pair a group's internal edges connect, as (layout distance, hops
-/// inside the group), by group.
 fn group_pairs(
     positions: &[(NodeKey, (f64, f64))],
     edges: &[(NodeKey, NodeKey)],
@@ -187,8 +151,6 @@ mod tests {
         (0..n).map(NodeKey::new).collect()
     }
 
-    /// Two tight groups far apart read a high ratio; the same points with the
-    /// groups dealt across them read near zero.
     #[test]
     fn separation_reads_apart_groups_high_and_mixed_groups_low() {
         let k = keys(4);
@@ -206,8 +168,6 @@ mod tests {
         assert!(a.ratio > 100.0 && m.ratio < 0.1, "{a:?} {m:?}");
     }
 
-    /// A path drawn at even spacing has zero stress at any scale; folded back
-    /// on itself it does not.
     #[test]
     fn group_stress_is_zero_for_a_straight_path_and_not_for_a_folded_one() {
         let k = keys(3);
@@ -230,8 +190,6 @@ mod tests {
         assert_eq!(group_stress(&straight, &edges, &alone), None);
     }
 
-    /// Two straight paths drawn at different spacings: each group alone is
-    /// stress-free, and one scale for both is not.
     #[test]
     fn per_group_stress_forgives_a_group_drawn_at_its_own_scale() {
         let k = keys(6);

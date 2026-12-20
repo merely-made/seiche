@@ -1,52 +1,10 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Conatus resident kernels, authored in CubeCL.
-//!
-//! The three dispatches the field tier advances by (repulsion, springs,
-//! integration) plus the settle reduction, and [`exclude`], the node
-//! exclusion law a rapier host stages here (see `resident::exclusion`),
-//! written once here and
-//! compiled by CubeCL to whatever the adapter takes. This is the engine
-//! composition ruling's authored lane: our kernels are CubeCL, and the
-//! buffers they run over are the same CubeCL allocations Burn
-//! addresses, so a tensor pass and a kernel pass meet with no bridge.
-//!
-//! The force laws are the ones Seiche states on the CPU, and
-//! `seiche::repulsion_reference` remains the anchor they are checked
-//! against.
-//!
-//! Positions and velocities are padded 3D throughout, per the spatial
-//! compute plan: four floats per body, xyz meaningful, w spare, and a
-//! 2D canvas is a constrained case of the same layout rather than a
-//! second format. The padding is addressed by stride rather than by a
-//! vector type, since CubeCL 0.10 exposes no `vec4` for buffer
-//! elements; the bytes on the wire are identical either way.
-//!
-//! Dialect notes, earned by the seed crystal and paid for in bisection:
-//! the `cube` macro cannot expand `==` on floats, and a `let mut` local
-//! that is later compared needs its type written, because the
-//! comparison expansion erases the back-inference arithmetic keeps.
-
 use cubecl::prelude::*;
 
 use super::binning::cell_index;
 
-/// Threads per cube, and the tile width the repulsion pass stages
-/// through shared memory.
 pub const CUBE_DIM: u32 = 256;
-/// Floats per body: padded 3D.
 pub const STRIDE: u32 = 4;
 
-/// Softened inverse-square repulsion over every pair, tiled through
-/// shared memory.
-///
-/// The self term contributes nothing because its displacement is zero,
-/// so no diagonal mask is needed. Threads past `n` still load and
-/// barrier: a cube that diverges at a barrier is undefined behaviour.
 #[cube(launch_unchecked)]
 pub fn repulse(
     positions: &[f32],
@@ -56,8 +14,6 @@ pub fn repulse(
     min_distance: f32,
     #[comptime] tile_floats: usize,
 ) {
-    // Shared-memory extent is comptime, as is the stride: both are
-    // shapes the compiler needs before it can lay the cube out.
     let mut tile = Shared::<[f32]>::new_slice(tile_floats);
     let stride = STRIDE as usize;
     let width = CUBE_DIM as usize;
@@ -123,12 +79,6 @@ pub fn repulse(
     }
 }
 
-/// `seiche::NodeExclusion`'s exact law over every pair, tiled through shared
-/// memory: inverse square, a hard `min_distance` floor (not softening), and no
-/// interaction past `cutoff` (given squared, the comparison the CPU makes).
-///
-/// The self pair adds nothing because its displacement is zero, as on the CPU.
-/// Threads past `n` still load and barrier, as in [`repulse`].
 #[cube(launch_unchecked)]
 pub fn exclude(
     positions: &[f32],
@@ -209,14 +159,6 @@ pub fn exclude(
     }
 }
 
-/// [`exclude`]'s law over the cell list `resident::binning` built: each body
-/// visits only the three-by-three block of cells around its own. Cells are at
-/// least `cutoff` wide, so every pair inside the cutoff is in that block; the
-/// cutoff test itself is the same comparison [`exclude`] makes.
-///
-/// Forces land in the bodies' submitted order, read from `positions`; the
-/// neighbours are read from `sorted`, ranged by `starts`.
-// The cube dialect has no `saturating_sub`; the bounds are written out.
 #[allow(clippy::implicit_saturating_sub)]
 #[cube(launch_unchecked)]
 pub fn exclude_cells(
@@ -300,10 +242,6 @@ pub fn exclude_cells(
     }
 }
 
-/// Spring forces gathered along CSR adjacency.
-///
-/// Every write is owned by one invocation, so no float atomics are
-/// needed (and WGSL has none).
 #[cube(launch_unchecked)]
 pub fn springs(
     positions: &[f32],
@@ -348,12 +286,6 @@ pub fn springs(
     }
 }
 
-/// Damped symplectic Euler, a weak centering, and the settle reduction.
-///
-/// Speed is reinterpreted as `u32` for the atomic maximum: the bit
-/// pattern of a non-negative float orders the same way the float does,
-/// so one atomic max over the whole grid is the entire convergence
-/// probe, and the host reads four bytes rather than the cloud.
 #[cube(launch_unchecked)]
 pub fn integrate(
     positions: &mut [f32],
@@ -393,8 +325,6 @@ pub fn integrate(
     }
 }
 
-/// Reset the settle word before a step, so each step's maximum is its
-/// own rather than the running maximum of every step so far.
 #[cube(launch_unchecked)]
 pub fn clear_settle(settle: &mut [Atomic<u32>]) {
     if ABSOLUTE_POS < 1 {

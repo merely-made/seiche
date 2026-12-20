@@ -1,19 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Degree repulsion: hubs push their surroundings apart.
-//!
-//! Extra separation from every node scaled by its weight — `ln(degree + 1)`
-//! from the edges unless the host supplies its own — within a radius, so a
-//! well-connected node clears room for the spokes it will draw in. The
-//! donor's `DegreeRepulsion` extra, over any law. The falloff is `1/d`, not
-//! `1/d²`: it has to still be felt at spring length (the springs hold spokes
-//! at ~170 under [`EdgeSpring`](crate::EdgeSpring)'s default), where an
-//! inverse-square push sized safely for close range is nothing.
-
 use std::collections::HashMap;
 
 #[cfg(feature = "engine")]
@@ -31,13 +15,9 @@ use crate::{ForceContext};
 
 #[derive(Clone, Debug)]
 pub struct DegreeRepulsion {
-    /// Push at unit distance per unit of weight.
     pub strength: f32,
-    /// Beyond this a hub pushes nothing.
     pub radius: f32,
     pub min_distance: f32,
-    /// The host's per-node weights; `None` reads `ln(degree + 1)` from the
-    /// edges each tick.
     weights: Option<HashMap<NodeKey, f32>>,
 }
 
@@ -53,8 +33,6 @@ impl Default for DegreeRepulsion {
 }
 
 impl DegreeRepulsion {
-    /// Use these weights instead of log degree — a node absent here pushes
-    /// nothing.
     pub fn with_weights(mut self, weights: impl IntoIterator<Item = (NodeKey, f32)>) -> Self {
         self.weights = Some(weights.into_iter().collect());
         self
@@ -106,7 +84,6 @@ impl Force for DegreeRepulsion {
 }
 
 impl DegreeRepulsion {
-    /// Each node's weight: the host's, or `ln(degree + 1)`.
     fn weights_at(&self, layout: &Layout<'_>) -> Vec<f64> {
         let degree = degrees(layout.edges);
         layout
@@ -120,9 +97,6 @@ impl DegreeRepulsion {
     }
 }
 
-/// Each side is pushed by the other's weight alone, so the pair does not
-/// balance; it is the gradient of `−s·wᵢwⱼ·ln d` in the metric of the
-/// weights (class Em; the brief's finding F-c, declared as it is, F8).
 impl Declared for DegreeRepulsion {
     fn scale(&self, _term: usize) -> Option<crate::scale::Scale> {
         Some(crate::scale::Scale {
@@ -152,7 +126,6 @@ impl Declared for DegreeRepulsion {
         ]
     }
 
-    /// `−s·wᵢwⱼ·ln(d/R)` within the radius, floored.
     fn energy(&self, _term: usize, layout: &Layout<'_>) -> Option<f64> {
         let w = self.weights_at(layout);
         let (s, r, m) = (
@@ -183,7 +156,6 @@ mod tests {
     use crate::{Boundary, EdgeSpring, NodeExclusion, Simulation};
     use euclid::default::Point2D;
 
-    /// A hub's spokes end further from it with the overlay than without.
     #[test]
     fn a_hub_clears_room() {
         let run = |overlay: bool| {

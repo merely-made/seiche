@@ -1,33 +1,11 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The exact walk the f32 traversal is measured against: the same f32 eye,
-//! direction, box and far cut taken as exact values, every crossing computed
-//! afresh from the eye in f64, and the shader's own rules kept (its 1e-4
-//! start offset, a path through the box shorter than it being a miss, its
-//! 1e-6 parallel threshold, its x-then-y-then-z tie order and its 1,024-cell
-//! budget), so that only rounding separates the two.
-//!
-//! Each walk also records its closest call: of every choice an f32 walk of
-//! this ray has to make, how near it came to going the other way, in f32
-//! ulps of the numbers that choice rounds. A disagreement on a ray whose
-//! closest call is a few ulps is a tie at f32's resolution; one on a ray
-//! whose closest call is wide is a fault.
-
 use super::*;
 
-/// Where the exact walk stopped, and how close it came to stopping elsewhere.
 pub(super) struct Exact {
     pub(super) hit: Option<BrickHit>,
-    /// The closest call, in f32 ulps; infinite for a walk that chose nothing.
     pub(super) margin: f64,
-    /// Whether the 1,024-cell budget ran out first.
     pub(super) exhausted: bool,
 }
 
-/// One f32 ulp at `x`'s magnitude.
 pub(super) fn ulp32(x: f64) -> f64 {
     let f = (x.abs() as f32).max(f32::MIN_POSITIVE);
     if !f.is_finite() {
@@ -36,12 +14,10 @@ pub(super) fn ulp32(x: f64) -> f64 {
     f64::from(f32::from_bits(f.to_bits() + 1) - f)
 }
 
-/// How far apart `a` and `b` are, in f32 ulps of the larger.
 fn apart(a: f64, b: f64) -> f64 {
     (a - b).abs() / ulp32(a.abs().max(b.abs()))
 }
 
-/// The same ray walked exactly; see the module doc.
 pub(super) fn exact(
     space: &BrickTraceSpace,
     far: f32,
@@ -78,7 +54,6 @@ pub(super) fn exact(
     if enter > exit || exit < 0.0 {
         return miss(margin.min(apart(exit, 0.0)));
     }
-    // A path through the box shorter than the start offset is a miss.
     let start_t = enter.max(0.0) + 1e-4;
     margin = margin.min(apart(start_t, exit));
     if start_t > exit {
@@ -86,11 +61,6 @@ pub(super) fn exact(
     }
     let start = [0, 1, 2].map(|i| o[i] + d[i] * start_t);
     let mut voxel = start.map(|v| v.floor() as i32);
-    // The start voxel is a floor of rounded coordinates. Along the axis the
-    // ray entered by, the start lies the offset inside the entry face, and
-    // the walk clamps its first voxel into the pointer volume however f32
-    // rounds the offset; along the others it can round either way near a
-    // boundary.
     for i in (0..3).filter(|i| Some(*i) != entry) {
         let scale = o[i].abs().max(start[i].abs()).max((d[i] * start_t).abs());
         margin = margin.min((start[i] - start[i].round()).abs() / ulp32(scale));

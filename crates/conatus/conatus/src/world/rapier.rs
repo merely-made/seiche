@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::{BTreeMap, BTreeSet};
 
 mod joints;
@@ -32,9 +26,6 @@ struct RapierBody {
     colliders: Vec<ColliderHandle>,
 }
 
-/// The incumbent tactile implementation. It contains every Rapier handle,
-/// conversion, query, step, and interaction normalization path; `BodyWorld`
-/// owns the stable Conatus identity and publication bookkeeping above it.
 pub(super) struct RapierBodyBackend {
     physics: PhysicsWorld,
     bodies: BTreeMap<BodyId, RapierBody>,
@@ -64,7 +55,6 @@ impl RapierBodyBackend {
         self.physics.gravity = vector(gravity);
     }
 
-    /// Insert a validated body whose shared shapes the world has checked.
     pub(super) fn insert(&mut self, id: BodyId, desc: BodyDesc) -> Result<(), BodyError> {
         let shapes = desc
             .colliders
@@ -99,8 +89,6 @@ impl RapierBodyBackend {
                 Some(body),
             ));
         }
-        // Mass now, so an impulse before the first step meets the body's
-        // mass; the step would compute the same values.
         self.physics.bodies[body].recompute_mass_properties_from_colliders(&self.physics.colliders);
         let previous = self.bodies.insert(id, RapierBody { body, colliders });
         debug_assert!(previous.is_none(), "BodyWorld reserved an occupied body id");
@@ -443,7 +431,6 @@ impl RapierBodyBackend {
     }
 }
 
-/// `explicit`: the body carries its whole mass, so the collider adds none.
 fn collider_builder(
     desc: ColliderDesc,
     shape: SharedShape,
@@ -460,8 +447,6 @@ fn collider_builder(
         .user_data(collider_user_data(id))
 }
 
-/// A backend shape built from a description; `Shared` resolves through the
-/// table ([`RapierBodyBackend::resolve_shape`]) and never reaches here.
 fn owned_shape(shape: &ColliderShape) -> SharedShape {
     match shape {
         ColliderShape::Sphere { radius } => SharedShape::ball(*radius),
@@ -521,7 +506,6 @@ fn rapier_body_kind(kind: BodyKind) -> RigidBodyType {
 fn body_kind(kind: RigidBodyType) -> BodyKind {
     match kind {
         RigidBodyType::Fixed => BodyKind::Fixed,
-        // conatus makes no soft bodies; rapier counts a soft frame as dynamic.
         RigidBodyType::Dynamic | RigidBodyType::SoftFrame => BodyKind::Dynamic,
         RigidBodyType::KinematicPositionBased => BodyKind::KinematicPosition,
         RigidBodyType::KinematicVelocityBased => BodyKind::KinematicVelocity,

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::{CouplingInertReason, Physics};
 use euclid::default::Point2D;
@@ -105,7 +99,6 @@ fn equal_looking_couplings_keep_ids_and_sequential_velocity_effects() {
     assert_eq!(states(&rows[0]).1.velocity, [6.0, -4.0]);
     assert_eq!(states(&rows[1]).0.velocity, [6.0, -4.0]);
     assert_eq!(states(&rows[1]).1.velocity, [3.0, -2.0]);
-    // Integration/damping occurs later: the trace must retain pre-integration state.
     assert_ne!(sim.velocity_of(node).unwrap().x, 3.0);
 }
 

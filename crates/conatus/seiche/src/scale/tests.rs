@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The scale receipt (dynamics grammar plan, G3, F5): every term on the
-//! common scale, rebuilt at weight 1 and measured at its reference in a
-//! probe, pushes with unit force within 1e-3; at its default it pushes with
-//! the weight it declares; and a term whose declared weight does not match
-//! its force fails the same check (the positive control).
-
 use super::*;
 use crate::instruments::{Probe, Vector, isolated};
 use crate::{
@@ -29,8 +17,6 @@ fn b() -> NodeKey {
     NodeKey::new(1)
 }
 
-/// One scaled term: its force over its fixture, which term, and how the
-/// fixture places the bodies for its reference (the measured body last).
 struct Case {
     name: &'static str,
     term: usize,
@@ -147,13 +133,11 @@ fn cases() -> Vec<Case> {
             term: 1,
             make: Box::new(|| Box::new(Kuramoto::new([(a(), 200.0), (b(), 200.0)]))),
         },
-        // F79: Grid at its half cell.
         Case {
             name: "grid",
             term: 0,
             make: Box::new(|| Box::new(GridSnap::default())),
         },
-        // F80: where distance matters, at contact.
         Case {
             name: "linlog attraction",
             term: 1,
@@ -179,10 +163,6 @@ fn cases() -> Vec<Case> {
     ]
 }
 
-/// The force on the measured body (`b`) with the fixture placed for
-/// `reference`. The other body, where there is one, sits where it adds
-/// nothing to the reading: at the origin for a pair, mirrored for a group,
-/// and at its own target for a unary term.
 fn measured(force: &dyn Force, term: &Term, reference: Reference, name: &str) -> f64 {
     let (keys, edges) = (vec![a(), b()], vec![(a(), b())]);
     let place = |probe: &mut Probe, at_b: Vector, at_a: Vector| {
@@ -200,7 +180,6 @@ fn measured(force: &dyn Force, term: &Term, reference: Reference, name: &str) ->
         Reference::Stretch { rest } => {
             place(&mut probe, Vector::new(2.0 * rest, 0.0), Vector::ZERO)
         },
-        // Half a cell from the grid point at the origin, on the x axis.
         Reference::HalfCell { cell } => place(
             &mut probe,
             Vector::new(cell / 2.0, 0.0),
@@ -208,9 +187,7 @@ fn measured(force: &dyn Force, term: &Term, reference: Reference, name: &str) ->
         ),
         Reference::Offset => match name {
             "group pull" => place(&mut probe, Vector::new(l, 0.0), Vector::new(-l, 0.0)),
-            // Depth pulls along its direction, toward depth 0 at the origin.
             "depth" => place(&mut probe, Vector::new(0.0, l), Vector::new(0.0, -l)),
-            // The ring's target for key 1 is its seeded phase's point.
             "ring draw" => {
                 let phase = 2.399_963f32 % std::f32::consts::TAU;
                 let (c, s) = (phase.cos(), phase.sin());
@@ -269,8 +246,6 @@ fn every_scaled_term_pushes_with_unit_force_at_its_reference() {
     println!("{}", table.join("\n"));
 }
 
-/// The control: a term that declares the inverse-square weight but pushes
-/// as `1/d` fails the same reading, by the ratio of the two at contact.
 #[test]
 fn a_term_whose_declared_weight_is_wrong_fails_the_receipt() {
     struct Mislabelled(BarnesHutRepulsion);
@@ -307,9 +282,6 @@ fn a_term_whose_declared_weight_is_wrong_fails_the_receipt() {
     assert!((read - f64::from(CONTACT)).abs() < 1e-2, "{read}");
 }
 
-/// F80's probe for Boids' cohesion: it steers toward the mates' centre in
-/// proportion to the offset, so at contact and at twice contact it reads
-/// different pulls, and it belongs on the scale there.
 #[test]
 fn boids_cohesion_varies_with_offset_at_contact() {
     let cohesion = isolated(Box::new(Boids::default()), 2);
@@ -323,9 +295,6 @@ fn boids_cohesion_varies_with_offset_at_contact() {
     assert!((far / near - 2.0).abs() < TOLERANCE, "{near} {far}");
 }
 
-/// The tent read at contact (F80, held): 36 is inside particle life's
-/// repulsive core (`core · radius`, 66 at the defaults), so the reading is
-/// the core's push, the same for every kind rule.
 #[test]
 fn the_tent_at_contact_reads_its_core_whatever_the_rule() {
     let mut readings = Vec::new();

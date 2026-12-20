@@ -1,28 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Containment proposals: the read-only half of "physics proposes, the
-//! record disposes" (spatial compute plan P1, 2026-08-13).
-//!
-//! seiche answers the geometric question and nothing else: which scene
-//! bodies contain a node right now. Which containments *mean* anything,
-//! and when one becomes a recorded fact, is the host's decision at an
-//! explicit commitment (a release gesture, a standing rule). No fact
-//! type lives here, no log, no callback: a physics engine that owned
-//! the record would be the projection ruling's refusal 2 built into the
-//! substrate.
-
 use rapier2d::prelude::*;
 
 use crate::scene_spec::SceneBodyId;
 use crate::{NodeKey, Simulation};
 
-/// A body proposed as holding a node up — another node, or a scene body.
-/// What being held *means* ("resting on", "stacked on") is the host's to
-/// decide at a commitment; this is only the geometric answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Support {
     Node(NodeKey),
@@ -30,14 +10,6 @@ pub enum Support {
 }
 
 impl Simulation {
-    /// Every scene body whose collider contains the node's centre right
-    /// now, in ascending id order. Empty for an unknown node, a node
-    /// with no body, or a node contained by nothing.
-    ///
-    /// The centre is the containment test on purpose: a card is "in"
-    /// the bin when its heart is, which is how a hand judges it, and it
-    /// keeps the answer stable while the card's edge dithers on the
-    /// boundary.
     pub fn containments_of(&self, node: NodeKey) -> Vec<SceneBodyId> {
         let Some(&handle) = self.bodies_by_node.get(&node) else {
             return Vec::new();
@@ -62,13 +34,6 @@ impl Simulation {
         inside
     }
 
-    /// Every body currently holding this node up, read from rapier's live
-    /// contact graph: an active contact whose normal, taken from the
-    /// supporter toward the node, opposes world gravity (mostly upward).
-    /// Empty for an unknown node, a node in free fall, or a world with no
-    /// gravity to be held against. Read-only, like [`containments_of`]
-    /// (Self::containments_of): a proposal the host may promote to a fact
-    /// at a commitment, never a stored relation. (Tactile T3.)
     pub fn supports_of(&self, node: NodeKey) -> Vec<Support> {
         let g = self.gravity;
         let g_len = (g.x * g.x + g.y * g.y).sqrt();
@@ -90,9 +55,6 @@ impl Simulation {
                 if !pair.has_any_active_contact() {
                     continue;
                 }
-                // The manifold normal is world-space, pointing from
-                // `collider1` toward `collider2`; orient it toward the
-                // node so "the supporter pushes up" is one comparison.
                 let ours_is_first = pair.collider1 == ch;
                 let holds_up = pair.manifolds().iter().any(|m| {
                     let toward_node = if ours_is_first {

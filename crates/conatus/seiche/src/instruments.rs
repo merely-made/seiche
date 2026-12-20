@@ -1,27 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Instruments: does a term do what its declaration says?
-//!
-//! A [`Probe`] holds a fixture's bodies and edges in a world of their own and
-//! reads one force at a time, every clock held. On it:
-//!
-//! - [`descent`]: under overdamped flow an E or Em term's energy never rises;
-//! - [`gradient_error`]: its forces are its energy's gradient, in its metric;
-//! - [`balance`]: an internal term's metric-weighted forces sum to zero;
-//! - for a term with no energy, [`jacobian_asymmetry`] is the descent test
-//!   (ruled 2026-10-03, F14: "Jacobian symmetry"); [`loop_work`] around a
-//!   closed loop in joint configuration space and [`persistent_motion`] under
-//!   the integrator, the other two candidates, stay as diagnostics;
-//! - [`velocity_read`]: whether the force at fixed positions changes with the
-//!   bodies' velocities, which no position-only test can see, checked beside
-//!   the descent test (F15: "Keep velocity check").
-//!
-//! Plan: `design_docs/archive_docs/2026-10-28/2026-10-02_dynamics_grammar_plan.md`, G1.
-
 use euclid::default::Point2D;
 #[cfg(feature = "engine")]
 use rapier2d::prelude::*;
@@ -33,11 +9,9 @@ use crate::{Force, Layout, NodeKey};
 #[cfg(feature = "engine")]
 use crate::{ForceContext, Simulation};
 
-/// The position and force type the instruments take: rapier's.
 #[cfg(feature = "engine")]
 pub use rapier2d::prelude::Vector;
 
-/// A fixture's bodies and edges with no other force, read one force at a time.
 #[cfg(feature = "engine")]
 pub struct Probe {
     sim: Simulation,
@@ -71,7 +45,6 @@ impl Probe {
         self.keys.is_empty()
     }
 
-    /// Seeded positions, uniform in a disc of `radius` about the origin.
     pub fn scatter(&self, seed: u64, radius: f32) -> Vec<Vector> {
         let mut rng = Rng::new(seed);
         (0..self.len())
@@ -88,7 +61,6 @@ impl Probe {
         self.sim.bodies_by_node.get(&self.keys[i]).copied()
     }
 
-    /// Put every body at `positions` (in node-key order), at rest.
     #[cfg(feature = "engine")]
     pub fn place(&mut self, positions: &[Vector]) {
         self.velocities = vec![Vector::ZERO; self.len()];
@@ -116,9 +88,6 @@ impl Probe {
         self.keys.iter().copied().zip(self.positions()).collect()
     }
 
-    /// `force`'s push on each body at the current positions, read with
-    /// `dt = 0` so no clock or phase advances, the bodies at the probe's
-    /// velocities (rest unless [`velocity_read`] set them).
     #[cfg(feature = "engine")]
     pub fn forces(&mut self, force: &dyn Force) -> Vec<Vector> {
         for i in 0..self.len() {
@@ -150,7 +119,6 @@ impl Probe {
             .collect()
     }
 
-    /// Term `term`'s energy at the current positions.
     pub fn energy(&self, force: &dyn Force, term: usize) -> Option<f64> {
         let nodes = self.nodes();
         let edges: Vec<_> = self.sim.edges.iter().copied().collect();
@@ -163,7 +131,6 @@ impl Probe {
         )
     }
 
-    /// Term `term`'s metric weights, or ones for a term with no metric.
     pub fn weights(&self, force: &dyn Force, term: usize) -> Vec<f64> {
         let nodes = self.nodes();
         let edges: Vec<_> = self.sim.edges.iter().copied().collect();
@@ -179,7 +146,6 @@ impl Probe {
     }
 }
 
-/// A term alone: the force itself when it has one term, else its isolation.
 pub fn isolated(force: Box<dyn Force>, term: usize) -> Box<dyn Force> {
     match force.isolate(term) {
         Some(only) => only,
@@ -187,25 +153,19 @@ pub fn isolated(force: Box<dyn Force>, term: usize) -> Box<dyn Force> {
     }
 }
 
-/// The energy along an overdamped flow.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Descent {
     pub start: f64,
     pub end: f64,
-    /// The largest rise in one step.
     pub max_rise: f64,
 }
 
 impl Descent {
-    /// The largest single rise as a fraction of the whole fall.
     pub fn relative_rise(&self) -> f64 {
         self.max_rise / (self.start - self.end).abs().max(f64::MIN_POSITIVE)
     }
 }
 
-/// Run `x ← x + h·F(x)` from `start` for `steps`, `h` chosen so no body
-/// moves more than `step` world units, and record term `term`'s energy.
-/// `None` for a term with no energy.
 #[cfg(feature = "engine")]
 pub fn descent(
     probe: &mut Probe,
@@ -243,8 +203,6 @@ pub fn descent(
     })
 }
 
-/// `‖M·F + ∇U‖ / ‖∇U‖` at `at`, the gradient by central differences of `h`
-/// and `M` the term's metric. `None` for a term with no energy.
 #[cfg(feature = "engine")]
 pub fn gradient_error(
     probe: &mut Probe,
@@ -279,12 +237,9 @@ pub fn gradient_error(
     Some((error / norm.max(f64::MIN_POSITIVE)).sqrt())
 }
 
-/// The metric-weighted force sum of an internal term.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Balance {
-    /// `|Σ wᵢFᵢ|`.
     pub residual: f64,
-    /// `Σ wᵢ|Fᵢ|`.
     pub scale: f64,
 }
 
@@ -294,7 +249,6 @@ impl Balance {
     }
 }
 
-/// `Σ wᵢFᵢ` at `at`: zero for a pair term reciprocal in the metric `w`.
 #[cfg(feature = "engine")]
 pub fn balance(probe: &mut Probe, force: &dyn Force, weights: &[f64], at: &[Vector]) -> Balance {
     probe.place(at);
@@ -311,10 +265,6 @@ pub fn balance(probe: &mut Probe, force: &dyn Force, weights: &[f64], at: &[Vect
     }
 }
 
-/// The work `∮ Σ wᵢFᵢ·ẋᵢ dt` around `x(t) = x₀ + a(A cos t + B sin t)`,
-/// with `A` and `B` seeded displacements of every body, as a fraction of the
-/// absolute work `∮ Σ |wᵢFᵢ·ẋᵢ| dt`. A gradient in the metric `w` does no
-/// net work around any closed loop, whatever kinks its energy has.
 #[cfg(feature = "engine")]
 pub fn loop_work(
     probe: &mut Probe,
@@ -352,8 +302,6 @@ pub fn loop_work(
     work.abs() / absolute.max(f64::MIN_POSITIVE)
 }
 
-/// `‖A‖ / ‖J̃‖` at `at`, for `J̃ = M·∂F/∂x` by central differences of `h`
-/// and `A` its antisymmetric part: zero for a gradient in the metric.
 #[cfg(feature = "engine")]
 pub fn jacobian_asymmetry(
     probe: &mut Probe,
@@ -395,8 +343,6 @@ pub fn jacobian_asymmetry(
     (anti / whole.max(f64::MIN_POSITIVE)).sqrt()
 }
 
-/// Kinetic energy under the integrator: the peak over the first window and
-/// the mean over the last.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motion {
     pub early: f32,
@@ -409,9 +355,6 @@ impl Motion {
     }
 }
 
-/// Tick the probe's world under `force` alone (rapier, its damping and
-/// contacts) for `ticks` at 60 Hz from `start`: a conservative term with
-/// damping comes to rest, a driven or non-conservative one may not.
 #[cfg(feature = "engine")]
 pub fn persistent_motion(
     probe: &mut Probe,
@@ -438,8 +381,6 @@ pub fn persistent_motion(
     }
 }
 
-/// `‖F(x, v) − F(x, 0)‖ / (‖F(x, 0)‖ + ‖F(x, v)‖)` with `v` seeded at
-/// `speed`: zero for a force that reads positions only.
 #[cfg(feature = "engine")]
 pub fn velocity_read(
     probe: &mut Probe,
@@ -481,7 +422,6 @@ fn set_component(v: &mut Vector, axis: usize, value: f32) {
     }
 }
 
-/// Every instrument's reading of one term, and what each class predicts.
 mod reading;
 pub use reading::{Candidate, Reading, median, tolerance};
 #[cfg(feature = "engine")]

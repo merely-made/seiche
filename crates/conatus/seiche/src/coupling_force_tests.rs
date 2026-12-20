@@ -1,15 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::{Boundary, NodeKey, Simulation};
 use euclid::default::Point2D;
 
-/// Kernel-free node-list builder (seiche drives physics from `(NodeKey,
-/// position)` pairs).
 #[derive(Default)]
 struct Nodes {
     list: Vec<(NodeKey, Point2D<f32>)>,
@@ -30,8 +22,6 @@ fn radius(sim: &Simulation, k: NodeKey) -> f32 {
     sim.position_of(k).unwrap().to_vector().length()
 }
 
-/// `½(x² + y²)` — gradient `(x, y)`, the potential whose `AttractToMin`
-/// coupling reproduces `Boundary`.
 pub(super) fn paraboloid() -> ScalarField {
     ScalarField::Scale(
         Box::new(ScalarField::Add(
@@ -50,11 +40,6 @@ pub(super) fn paraboloid() -> ScalarField {
 
 #[test]
 fn attract_to_min_centers_like_boundary() {
-    // Two sims, same seed: Boundary vs an AttractToMin coupling on the
-    // paraboloid. The paraboloid's gradient is (x, y), so the coupling force
-    // is -pos·strength — Boundary exactly, up to numen's finite-difference
-    // step. The bodies track each other across the whole settle (a ~580-unit
-    // journey leaves them within a couple of units).
     let mut g = Nodes::default();
     let a = g.at(500.0, -300.0);
 
@@ -90,9 +75,6 @@ fn attract_to_min_centers_like_boundary() {
 
 #[test]
 fn open_response_applies_no_force() {
-    // An open-tail response (e.g. a visual coupling) is not a force: the
-    // integrator must leave the body where it is, even on a field whose
-    // AttractToMin response would otherwise pull it to the origin.
     let mut g = Nodes::default();
     let a = g.at(300.0, 0.0);
 
@@ -116,8 +98,6 @@ fn open_response_applies_no_force() {
 
 #[test]
 fn flow_advect_leaves_a_pinned_body_at_its_kinematic_target() {
-    // FlowAdvect writes positions; a pinned (kinematic) body belongs to
-    // the drag, so it stays on its target while a free one is advected.
     let mut g = Nodes::default();
     let pinned = g.at(0.0, 0.0);
     let free = g.at(100.0, 0.0);

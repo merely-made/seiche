@@ -12,9 +12,6 @@ use crate::{
     StressSpring,
 };
 
-/// Density at the catalog's defaults (ruled 2026-10-02 and 2026-10-03): 64²,
-/// one-second passes, blur 0.25 spacings, at least 60 passes, then passes
-/// repeated until the shift test stops them, the pass cap as the fallback.
 pub fn density_law(masses: Vec<(NodeKey, f32)>) -> Density {
     let mut law = Density::new(masses, DENSITY_RESOLUTION);
     law.seconds = 1.0;
@@ -27,8 +24,6 @@ pub fn density_law(masses: Vec<(NodeKey, f32)>) -> Density {
 }
 
 impl LawInputs<'_> {
-    /// The law's forces when `overlays` join it: Density's conversion is on
-    /// once it takes an overlay, and off alone (F73).
     pub fn law_forces_taking(
         &self,
         law: PhysicsLaw,
@@ -43,7 +38,6 @@ impl LawInputs<'_> {
         self.law_forces(law, sources)
     }
 
-    /// Build the law's own forces against these inputs.
     pub fn law_forces(&self, law: PhysicsLaw, sources: LawSources) -> Vec<Box<dyn Force>> {
         match law {
             PhysicsLaw::Springs => vec![
@@ -96,7 +90,6 @@ impl LawInputs<'_> {
                 Box::new(Boids::default()),
             ],
             PhysicsLaw::Sync => {
-                // Every node on one ring; communities become arcs of it.
                 let radii = self.nodes.iter().map(|&key| (key, 240.0));
                 vec![
                     Box::new(NodeExclusion::default()),
@@ -109,14 +102,11 @@ impl LawInputs<'_> {
                 Box::new(Boundary::default()),
             ],
             PhysicsLaw::Anneal => vec![Box::new(Anneal::seeded(sources.seed))],
-            // Held, not empty: with no force at all rapier's contact solver
-            // blasts an overlapping seed apart (the Still receipt found it).
             PhysicsLaw::Still => vec![Box::new(Hold)],
             PhysicsLaw::Density => vec![Box::new(density_law(self.masses(sources.mass)))],
         }
     }
 
-    /// Build one overlay's force against these inputs.
     pub fn overlay_force(&self, overlay: PhysicsOverlay, sources: LawSources) -> Box<dyn Force> {
         match overlay {
             PhysicsOverlay::DegreeRepulsion => match sources.mass {

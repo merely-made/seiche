@@ -1,20 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The weighted spring set: structural edges and Meaning affinity pairs,
-//! built as CSR on the host and uploaded once per [`ResidentGraph::set_springs`].
-
 use super::{Buf, GraphError, ResidentGraph, SlotId};
 
-/// The host's copy of the CSR, kept so growth can upload it again.
 pub(super) struct Springs {
-    /// One row per slot of the capacity, plus the end.
     offsets: Vec<u32>,
-    /// Directed edges, three words each: target index, target generation,
-    /// source generation.
     ids: Vec<u32>,
     weights: Vec<f32>,
     pub(super) edges: usize,
@@ -32,7 +19,6 @@ impl Springs {
         }
     }
 
-    /// New slots have empty rows.
     pub(super) fn resize(&mut self, capacity: usize) {
         let last = *self.offsets.last().unwrap_or(&0);
         self.offsets.resize(capacity + 1, last);
@@ -40,21 +26,10 @@ impl Springs {
 }
 
 impl ResidentGraph {
-    /// The revision the caller stamped on the current spring set: which
-    /// Meaning revision the springs reflect.
     pub fn spring_revision(&self) -> u64 {
         self.springs.revision
     }
 
-    /// Replace the spring set with `pairs`, each undirected with a weight that
-    /// scales `spring_k`, and stamp it `revision`. The whole call is refused,
-    /// naming the first offender, if any pair names a dead or stale slot or a
-    /// non-finite weight; nothing is applied then. A pair of one slot with
-    /// itself is dropped.
-    ///
-    /// Springs follow their slots: removing a node silences its springs on the
-    /// device, and a reused index never inherits them. The set is not edited
-    /// for removals, so a host refreshes it when its pairs change.
     pub fn set_springs(
         &mut self,
         revision: u64,
@@ -103,13 +78,9 @@ impl ResidentGraph {
         Ok(())
     }
 
-    /// Send the host's CSR to the device: the offsets in place, the edges as
-    /// fresh allocations sized to them.
     pub(super) fn upload_springs(&mut self) {
         let offsets = self.springs.offsets.clone();
         self.put(Buf::Offsets, 0, bytemuck::cast_slice(&offsets));
-        // An empty set still needs a bound allocation; one zeroed edge is
-        // never read because every row is empty.
         let ids: &[u32] = if self.springs.edges == 0 {
             &[0; 3]
         } else {

@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The edge-topology parity tests: they drive a real `Simulation`, so they stay
-//! with the engine. `EdgeTopology` itself lives in `seiche-model`.
-
 use euclid::default::{Box2D, Point2D};
 
 use crate::{Force, ForceContext, NodeKey, Simulation};
@@ -36,9 +27,6 @@ fn world() -> Simulation {
     sim
 }
 
-/// Independent input control: force receives the original uncompressed fixture
-/// slice even though its simulation has no synced edges. This detects omitted,
-/// reordered, deduplicated and reversed rows at the compatibility boundary.
 struct OriginalRowsForce {
     inner: Box<dyn Force>,
     rows: Vec<(NodeKey, NodeKey)>,

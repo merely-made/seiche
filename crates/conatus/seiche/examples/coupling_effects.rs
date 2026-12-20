@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A kernel-free point probe followed by the real integrator. The evaluation
-//! proposes a write; the simulation's subsequent tick is separate evidence.
 use euclid::default::Point2D;
 use numen::{CouplingResponse, FieldDefinition, ScalarField, VectorField};
 use seiche::{CouplingEffect, CouplingForce, NodeKey, Simulation};
@@ -36,8 +28,6 @@ fn main() {
     ] {
         let mut simulation = Simulation::new();
         simulation.sync_nodes([(node, Point2D::new(10.0, 5.0))]);
-        // Seed a moving body through the normal coupling path, so damping's
-        // actual result is observable rather than scaling an already-zero speed.
         simulation.set_coupling_forces(vec![CouplingForce::new(
             CouplingResponse::AlignVelocity,
             1.0,

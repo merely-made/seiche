@@ -1,61 +1,21 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The shared shader's walk on the CPU.
-//!
-//! [`BrickMap::trace`] is `brick_dda` from [`BRICK_DDA_WGSL`] in f32,
-//! operation for operation and in the shader's order, reading the map's
-//! pointer volume and atlas as `brick_material_at` reads their textures, so
-//! a pick lands on the voxel the pixel shows. Rust never fuses a multiply
-//! into an add; where a GPU fuses one, the two can round differently, and
-//! then only at an exact tie.
-//!
-//! [`BRICK_DDA_WGSL`]: crate::BRICK_DDA_WGSL
-
 use crate::{BRICK_EDGE, BrickMap, BrickTraceSpace, ContentMap};
 
-/// The voxel a walk stopped in: the shader's `BrickHit`, and which voxel.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BrickHit {
-    /// The world voxel.
     pub voxel: [i32; 3],
-    /// Its material, never zero.
     pub material: u8,
-    /// How far along the ray the walk entered it, in units of the ray's
-    /// direction.
     pub t: f32,
-    /// The face the walk entered it through, pointing back along the ray;
-    /// `[0, 1, 0]` for the voxel the walk started in.
     pub normal: [f32; 3],
 }
 
-/// Where a [`BrickMap::trace`] walk ended.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BrickTrace {
-    /// The first voxel with a material.
     Hit(BrickHit),
-    /// Air from where the ray enters the pointer volume until it leaves it
-    /// or passes `far`, or a ray that misses the volume.
     Clear,
-    /// The shader's 1,024-cell budget ran out first. The shader draws this
-    /// as a miss; a pick should not take the unwalked rest for clear air.
     Exhausted,
 }
 
 impl BrickMap {
-    /// The first voxel with a material along `eye + direction * t`, for `t`
-    /// up to `far`, walked as `brick_dda` walks it over this map.
-    ///
-    /// The ray is taken as the shader takes it: `direction` need not be of
-    /// unit length, `t` and `far` are in its units, and nothing is checked.
-    /// Each voxel crossing is measured afresh from `eye`, so the rounding
-    /// does not grow along the walk and a voxel's next step does not depend
-    /// on where the walk entered the pointer volume. The walk starts 1e-4
-    /// past the entry, in a first voxel clamped into the volume, since far
-    /// from the eye f32 cannot hold that offset; a path through the volume
-    /// shorter than the offset is [`BrickTrace::Clear`].
     pub fn trace(&self, eye: [f32; 3], direction: [f32; 3], far: f32) -> BrickTrace {
         let space = BrickTraceSpace::from_map(self);
         walk(&space, eye, direction, far, |voxel| {
@@ -65,11 +25,6 @@ impl BrickMap {
 }
 
 impl ContentMap {
-    /// The first voxel with a material along `eye + direction * t` through
-    /// one resident content, in content-local voxels, walked as `brick_dda`
-    /// walks it with the content's [`BrickTraceSpace`]; `None` when the
-    /// content is not resident. The host maps its ray into the hit thing's
-    /// frame. Otherwise as [`BrickMap::trace`].
     pub fn trace(
         &self,
         address: [u8; 32],
@@ -84,8 +39,6 @@ impl ContentMap {
     }
 }
 
-/// `brick_dda` over one space and a material lookup: the one walk both maps
-/// take.
 pub(crate) fn walk(
     space: &BrickTraceSpace,
     eye: [f32; 3],
@@ -137,8 +90,6 @@ pub(crate) fn walk(
     BrickTrace::Exhausted
 }
 
-/// `brick_ray_box`: the ray's `[enter, exit]` through the pointer volume,
-/// cut at `far`; `enter > exit` is a miss.
 pub(crate) fn brick_ray_box(
     space: &BrickTraceSpace,
     far: f32,
@@ -165,8 +116,6 @@ pub(crate) fn brick_ray_box(
     [enter, exit]
 }
 
-/// `brick_crossing`: when the ray leaves `voxel` along one axis, measured
-/// from the eye.
 fn brick_crossing(origin: f32, direction: f32, voxel: i32) -> f32 {
     if direction > 1e-6 {
         return ((voxel + 1) as f32 - origin) / direction;
@@ -177,8 +126,6 @@ fn brick_crossing(origin: f32, direction: f32, voxel: i32) -> f32 {
     1e30
 }
 
-/// `brick_material_at`: the pointer volume, then that slot's atlas box,
-/// with none of the map's key bookkeeping. Air outside the pointer volume.
 pub(crate) fn brick_material_at(map: &BrickMap, at: [i32; 3]) -> u8 {
     let edge = BRICK_EDGE as i32;
     let local = [0, 1, 2].map(|axis| at[axis] - i32::from(map.origin()[axis]) * edge);

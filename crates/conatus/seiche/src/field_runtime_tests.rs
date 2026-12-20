@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use crate::*;
 use euclid::default::Point2D;
 use numen::{
@@ -463,7 +457,6 @@ fn field_runtime_animated_registry_references_request_ticks_without_timeless_ene
     else {
         panic!()
     };
-    // Numen's Mul/Sample gradient uses finite differences at this scale.
     assert!(
         (fx - 0.25).abs() < 1.0e-3 && fy == 0.0,
         "actual gradient {fx}, {fy}"

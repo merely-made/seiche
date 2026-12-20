@@ -1,41 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The resident graph layout: one law integrated on the host's device, with
-//! positions that stay there from step through drawing.
-//!
-//! The law is `seiche::NodeExclusion` (short range, with a cutoff) plus
-//! weighted springs and a weak centering, damped. A host adds and removes
-//! nodes, pins dragged ones, refreshes the spring pairs, and draws, picks and
-//! labels from the published buffer; nothing reads the whole field back.
-//!
-//! # Slots
-//!
-//! Buffers are allocated at a capacity and indexed by slot. A [`SlotId`] is an
-//! index plus a generation: removing a slot clears its alive bit and bumps the
-//! generation, and the index is reused later. Every host write that names a
-//! dead or stale slot is rejected, so a pointer drag that outlives its node
-//! cannot move whoever took the index.
-//!
-//! # Submission contract
-//!
-//! [`ResidentGraph::step`] only queues work on the host's CubeCL client, which
-//! owns the host's wgpu queue. A host that draws from the published buffer in
-//! the same frame calls [`ResidentGraph::flush`] after `step`, submits its own
-//! draw to the same queue, and issues picks and reads after that: queue order
-//! then makes the draw, the pick and the labels all see the revision the
-//! step produced. [`ResidentGraph::flush`] is CubeCL's own client flush, which
-//! submits the pending command buffer to the queue.
-//!
-//! # Reallocation
-//!
-//! Growth doubles the capacity and so replaces the buffers. The leases carry
-//! an `allocation_epoch` that changes only then, so a renderer rebuilds its
-//! bind group on an epoch change and otherwise only re-reads the revision.
-
 use cubecl::bytes::Bytes;
 use cubecl::client::Client;
 use cubecl::prelude::*;
@@ -53,37 +15,25 @@ mod step;
 
 pub use reads::Pending;
 
-/// Slot flag: the slot holds a node.
 pub const SLOT_ALIVE: u32 = 1;
-/// Slot flag: the slot is held at its pin target.
 pub const SLOT_PINNED: u32 = 2;
 
-/// Smallest capacity: a handful of nodes still gets a usable hash table.
 const MIN_CAPACITY: usize = 64;
-/// Cells are this much wider than the cutoff, so float rounding in a cell
-/// index cannot put two bodies inside the cutoff two cells apart even at
-/// large coordinates (1e-4 would fail past a few hundred cells from the origin).
 const CELL_SLACK: f32 = 1.03;
 
-/// A node's place in the buffers, and which occupant of it this names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SlotId {
     pub index: u32,
     pub generation: u32,
 }
 
-/// The step's constants.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GraphParams {
     pub dt: f32,
-    /// Velocity retained per step. Below 1 the system settles.
     pub damping: f32,
-    /// Base spring constant, scaled by each pair's weight.
     pub spring_k: f32,
     pub rest_length: f32,
-    /// A weak pull toward the origin.
     pub centering: f32,
-    /// The exclusion law. `cutoff` must be a positive finite length.
     pub exclusion: ExclusionParams,
 }
 
@@ -95,7 +45,6 @@ impl Default for GraphParams {
             spring_k: 0.08,
             rest_length: 30.0,
             centering: 0.05,
-            // `seiche::NodeExclusion::default()`, which this crate does not depend on.
             exclusion: ExclusionParams {
                 strength: 220_000.0,
                 cutoff: 1_000.0,
@@ -105,18 +54,12 @@ impl Default for GraphParams {
     }
 }
 
-/// Why a graph call was refused or a read failed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GraphError {
-    /// The slot is dead, or its generation is not the live one.
     StaleSlot(SlotId),
-    /// `set_springs` refused the whole call: pair `pair` names a dead slot.
     SpringPair { pair: usize, slot: SlotId },
-    /// A position, target or weight was not finite (`pair` for a weight).
     NotFinite,
-    /// The device read failed (a lost device, a failed submit).
     Device(String),
-    /// The readback held fewer bytes than asked.
     Length { expected: usize, actual: usize },
 }
 
@@ -147,28 +90,21 @@ impl std::fmt::Display for GraphError {
 
 impl std::error::Error for GraphError {}
 
-/// Host-side traffic since construction, for a receipt to read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GraphStats {
     pub uploaded_bytes: u64,
     pub read_bytes: u64,
 }
 
-/// A published range with the epoch of the allocation behind it.
 #[derive(Debug)]
 pub struct GraphLease<'a> {
-    /// Range, shape (`[slots, width, 1]`) and the revision, as every lease.
     pub lease: SpatialLease<'a>,
-    /// Changes only when growth reallocates: rebuild bind groups then.
     pub allocation_epoch: u64,
-    /// Slots the buffers have ever used. Draw this many; flags say which live.
     pub slots: u32,
 }
 
-/// The resolved wgpu range behind one handle.
 type Resolved = (wgpu::Buffer, u64, u64);
 
-/// Every device allocation of one epoch.
 struct Buffers {
     positions: Handle,
     velocities: Handle,
@@ -200,18 +136,15 @@ enum Buf {
     Offsets,
 }
 
-/// The resident graph layout. See the module docs.
 pub struct ResidentGraph {
     resident: ResidentClient,
     client: Client,
     params: GraphParams,
     capacity: usize,
     table: usize,
-    /// Slots ever handed out: kernels run over `0..used`.
     used: u32,
     live: u32,
     free: Vec<u32>,
-    /// Host mirrors of the device's generations and flags.
     generations: Vec<u32>,
     flags: Vec<u32>,
     pins: Vec<[f32; 4]>,
@@ -243,7 +176,6 @@ fn table_for(capacity: usize) -> usize {
 }
 
 impl Buffers {
-    /// Fresh zeroed state at `capacity`; the CSR starts empty.
     fn new(client: &Client, capacity: usize) -> Self {
         let table = table_for(capacity);
         let state = |bytes: usize| client.create_from_slice(&zeros(bytes));
@@ -286,8 +218,6 @@ impl std::fmt::Debug for ResidentGraph {
 }
 
 impl ResidentGraph {
-    /// A graph on the host's client with room for `capacity` nodes; it grows
-    /// by doubling when full.
     pub fn new(client: &ResidentClient, capacity: usize, params: GraphParams) -> Self {
         let capacity = capacity.max(MIN_CAPACITY);
         let compute = client.compute_client().clone();
@@ -315,8 +245,6 @@ impl ResidentGraph {
         self.params
     }
 
-    /// Change the step's constants; nothing is uploaded, they ride as kernel
-    /// arguments.
     pub fn set_params(&mut self, params: GraphParams) {
         self.params = params;
     }
@@ -325,7 +253,6 @@ impl ResidentGraph {
         self.capacity
     }
 
-    /// Live nodes.
     pub fn len(&self) -> usize {
         self.live as usize
     }
@@ -334,18 +261,14 @@ impl ResidentGraph {
         self.live == 0
     }
 
-    /// Slots ever used (live, or dead and awaiting reuse): the draw range.
     pub fn slots(&self) -> u32 {
         self.used
     }
 
-    /// Changes only when growth reallocates the buffers.
     pub fn allocation_epoch(&self) -> u64 {
         self.epoch
     }
 
-    /// Counts every change to what the leases publish: each step, insert,
-    /// remove, pin and unpin.
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -354,7 +277,6 @@ impl ResidentGraph {
         self.stats
     }
 
-    /// Whether `slot` names a live node.
     pub fn is_live(&self, slot: SlotId) -> bool {
         let i = slot.index as usize;
         i < self.used as usize
@@ -370,7 +292,6 @@ impl ResidentGraph {
         }
     }
 
-    /// The live occupant of `index`, if any.
     pub fn slot_at(&self, index: u32) -> Option<SlotId> {
         let i = index as usize;
         (i < self.used as usize && self.flags[i] & SLOT_ALIVE != 0).then(|| SlotId {
@@ -379,8 +300,6 @@ impl ResidentGraph {
         })
     }
 
-    /// A targeted upload of `data` at element `first` of `buf`, ordered with
-    /// the kernels around it on the client's stream.
     fn put(&mut self, buf: Buf, first: usize, data: &[u8]) {
         let (handle, unit, total) = match buf {
             Buf::Positions => (&self.bufs.positions, 16, self.capacity * 16),
@@ -400,15 +319,10 @@ impl ResidentGraph {
             .write(&slice, Bytes::from_bytes_vec(data.to_vec()));
     }
 
-    /// Add one node. See [`Self::insert_many`].
     pub fn insert(&mut self, position: [f32; 4]) -> Result<SlotId, GraphError> {
         Ok(self.insert_many(&[position])?.remove(0))
     }
 
-    /// Add nodes at `positions` (padded 3D, `w` is kept for the host). Free
-    /// indices are reused first, each with the generation its removal left;
-    /// the rest extend the high-water mark, growing the buffers if needed.
-    /// Consecutive indices go up in one upload per buffer.
     pub fn insert_many(&mut self, positions: &[[f32; 4]]) -> Result<Vec<SlotId>, GraphError> {
         if positions.iter().flatten().any(|v| !v.is_finite()) {
             return Err(GraphError::NotFinite);
@@ -455,8 +369,6 @@ impl ResidentGraph {
         Ok(slots)
     }
 
-    /// Remove a node: its alive bit clears and its generation bumps, so its
-    /// springs fall silent on the device and every handle to it goes stale.
     pub fn remove(&mut self, slot: SlotId) -> Result<(), GraphError> {
         self.check(slot)?;
         let i = slot.index as usize;
@@ -472,8 +384,6 @@ impl ResidentGraph {
         Ok(())
     }
 
-    /// Hold `slot` at `target` from the next step on. Repeating the call
-    /// moves the target with one sixteen-byte write, which is a pointer drag.
     pub fn pin(&mut self, slot: SlotId, target: [f32; 3]) -> Result<(), GraphError> {
         self.check(slot)?;
         if !target.iter().all(|v| v.is_finite()) {
@@ -492,7 +402,6 @@ impl ResidentGraph {
         Ok(())
     }
 
-    /// Release a pinned slot; it keeps the position it was held at, at rest.
     pub fn unpin(&mut self, slot: SlotId) -> Result<(), GraphError> {
         self.check(slot)?;
         let i = slot.index as usize;
@@ -505,8 +414,6 @@ impl ResidentGraph {
         Ok(())
     }
 
-    /// Reallocate at `capacity`, carrying positions and velocities across on
-    /// the device. Everything the host mirrors is uploaded again.
     fn grow(&mut self, capacity: usize) {
         let old = std::mem::replace(&mut self.bufs, Buffers::new(&self.client, capacity));
         let used = self.used;
@@ -542,22 +449,16 @@ impl ResidentGraph {
         self.upload_springs();
     }
 
-    /// Submit everything queued to the host's wgpu queue (CubeCL's client
-    /// flush). Call it after [`Self::step`] and before the host submits a draw
-    /// that reads the leases, so both land on the queue in that order.
     pub fn flush(&self) -> Result<(), GraphError> {
         self.client
             .flush()
             .map_err(|error| GraphError::Device(error.to_string()))
     }
 
-    /// The positions, `[slots, 4, 1]` of `f32`, published for drawing.
     pub fn positions_lease(&self) -> GraphLease<'_> {
         self.lease(&self.bufs.positions_range, 4, PlaneElementType::F32)
     }
 
-    /// Per-slot flags ([`SLOT_ALIVE`], [`SLOT_PINNED`]), `[slots, 1, 1]` of
-    /// `u32`, so a renderer can skip dead slots and mark pinned ones.
     pub fn flags_lease(&self) -> GraphLease<'_> {
         self.lease(&self.bufs.flags_range, 1, PlaneElementType::U32)
     }

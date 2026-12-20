@@ -1,22 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Stress: every pair a spring whose rest length is its graph distance.
-//!
-//! Kamada–Kawai's energy, as a force: for nodes `i, j` at graph distance
-//! `d_ij` hops, a spring of rest length `d_ij · L` and stiffness `k / d_ij²`,
-//! so near pairs are held precisely and far pairs only loosely. What it
-//! reveals is *global* distance fidelity — a path of `n` edges unrolls to
-//! `n · L`, and two nodes far apart in the graph end far apart on the canvas
-//! — where an edge spring only knows its own edge.
-//!
-//! The distance table is the host's to supply (it owns the graph); the
-//! kernel-free [`graph_distances`] computes it from node keys and edges for
-//! any host that has nothing better. Disconnected pairs have no spring.
-
 use std::collections::{HashMap, VecDeque};
 
 #[cfg(feature = "engine")]
@@ -32,20 +13,14 @@ use crate::{ForceContext};
 #[cfg(feature = "engine")]
 use super::node_positions;
 
-/// Pairwise springs at graph-distance rest lengths (Kamada–Kawai).
 #[derive(Clone, Debug)]
 pub struct StressSpring {
-    /// `(a, b, hops)` for every connected pair, each once.
     pairs: Vec<(NodeKey, NodeKey, f32)>,
-    /// World units per hop: the length a single edge settles toward.
     pub unit_length: f32,
-    /// Stiffness at one hop; a pair at `d` hops gets `stiffness / d²`.
     pub stiffness: f32,
 }
 
 impl StressSpring {
-    /// Springs from a distance table of `(a, b, hops)`; `hops == 0` and
-    /// self-pairs are ignored.
     pub fn from_distances(
         distances: impl IntoIterator<Item = (NodeKey, NodeKey, u32)>,
         unit_length: f32,
@@ -58,10 +33,6 @@ impl StressSpring {
         )
     }
 
-    /// Springs from a weighted distance table of `(a, b, distance)` in units
-    /// of hops — a host that weights its edges (a pair joined by three
-    /// relations at a third of a hop, say) hands the shortest-path lengths in
-    /// here. Non-positive distances and self-pairs are ignored.
     pub fn from_weighted_distances(
         distances: impl IntoIterator<Item = (NodeKey, NodeKey, f32)>,
         unit_length: f32,
@@ -81,7 +52,6 @@ impl StressSpring {
         self
     }
 
-    /// How many pairs this law holds.
     pub fn pair_count(&self) -> usize {
         self.pairs.len()
     }
@@ -142,7 +112,6 @@ impl Declared for StressSpring {
         )]
     }
 
-    /// Kamada–Kawai's stress: `Σ (k/2h²)(d − hL)²`.
     fn energy(&self, _term: usize, layout: &Layout<'_>) -> Option<f64> {
         let index = layout.index();
         let unit = f64::from(self.unit_length);
@@ -163,9 +132,6 @@ impl Declared for StressSpring {
     }
 }
 
-/// All-pairs graph distances in hops over an undirected edge list, one BFS
-/// per node: `(a, b, hops)` for every connected ordered-once pair. Kernel-free
-/// so any host can feed it its own keys.
 pub fn graph_distances(
     nodes: impl IntoIterator<Item = NodeKey>,
     edges: &[(NodeKey, NodeKey)],
@@ -193,7 +159,6 @@ pub fn graph_distances(
                 }
             }
         }
-        // Each pair once: only partners later in `nodes` order.
         for &other in &nodes[index + 1..] {
             if let Some(&hops) = seen.get(&other) {
                 out.push((start, other, hops));
@@ -232,14 +197,11 @@ mod tests {
         assert_eq!(hops(1, 2), Some(1));
     }
 
-    /// The law's claim: a 4-node path settles with its ends `3 · L` apart —
-    /// global distance fidelity, which no edge spring alone produces.
     #[test]
     fn a_path_unrolls_to_its_graph_length() {
         let (keys, edges) = path(4);
         let unit = 60.0;
         let mut sim = Simulation::new();
-        // Start folded: every node near the origin, so the law must do the work.
         sim.sync_nodes(
             keys.iter()
                 .enumerate()

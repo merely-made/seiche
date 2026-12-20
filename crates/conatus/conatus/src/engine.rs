@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::{collections::BTreeMap, error::Error, fmt};
 
 use crate::{
@@ -117,30 +111,14 @@ pub struct FrameUpdate {
     pub tick: u64,
     pub revision: u64,
     pub interpolation_alpha: f32,
-    /// Latest state for every body changed during this host frame, sorted by
-    /// stable body id. Multiple fixed steps collapse to the final transform.
     pub changed: Vec<BodyState>,
-    /// Stable ids whose bodies were removed during this host frame.
     pub removed: Vec<BodyId>,
-    /// Effective sparse voxel edits in revision order.
     pub voxel_changes: Vec<VoxelChange>,
-    /// Ordered interaction edges. Entries and exits that occur in different
-    /// fixed steps remain distinct rather than being collapsed.
     pub interactions: Vec<InteractionEvent>,
-    /// Results from structural commands applied at tick/phase boundaries.
-    /// A failed command does not prevent unrelated systems from advancing.
     pub commands: Vec<CommandResult>,
-    /// Joints that went with a despawned body during this host frame, in id
-    /// order.
     pub removed_joints: Vec<JointId>,
 }
 
-/// The shared fixed-step spatial runtime.
-///
-/// A product profile supplies elapsed microseconds or exact steps, admits
-/// spatial changes through [`Self::bodies_mut`] or [`Self::queue`], and routes
-/// [`FrameUpdate`] to its selected consumers. Rules, input, audio, rendering,
-/// and durable source bindings remain outside this runtime.
 pub struct Engine {
     bodies: BodyWorld,
     clock: FixedClock,
@@ -190,7 +168,6 @@ impl Engine {
         self.commands.len()
     }
 
-    /// Register a system in deterministic registration order within its phase.
     pub fn add_system<F>(&mut self, phase: Phase, name: impl Into<String>, system: F)
     where
         F: for<'a> FnMut(&mut SystemContext<'a>) -> Result<(), SystemError> + Send + 'static,
@@ -212,9 +189,6 @@ impl Engine {
         self.run_steps(advance.steps, advance.deferred)
     }
 
-    /// Advance an exact number of simulation steps without changing the host
-    /// clock. Useful for turn-based games, servers, and deliberate single-step
-    /// tools.
     pub fn step(&mut self, steps: u64) -> Result<FrameUpdate, EngineError> {
         self.run_steps(steps, self.clock.pending_steps())
     }

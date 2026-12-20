@@ -1,18 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Flock: Reynolds' boids over the graph.
-//!
-//! Three steering forces — *separation* from anything too close, *alignment*
-//! with flockmates' headings, *cohesion* toward flockmates' centre — with the
-//! graph's edges deciding who is a flockmate. A connected group moves as a
-//! constellation, keeping its shape while it drifts; unconnected groups pass
-//! each other. Nothing settles: like [`Gravity`](super::Gravity) this is a
-//! law of motion, and a receipt reads its energy, not its rest.
-
 use std::collections::HashMap;
 
 #[cfg(feature = "engine")]
@@ -28,21 +13,14 @@ use crate::{ForceContext};
 #[cfg(feature = "engine")]
 use super::node_positions;
 
-/// Boids with edge-neighbours as flockmates.
 #[derive(Clone, Copy, Debug)]
 pub struct Boids {
-    /// Push away from any body closer than `separation_radius`.
     pub separation: f32,
     pub separation_radius: f32,
-    /// Steer toward flockmates' mean heading.
     pub alignment: f32,
-    /// Steer toward flockmates' centre.
     pub cohesion: f32,
-    /// The speed every body is nudged toward, so the flock keeps moving.
     pub cruise_speed: f32,
-    /// Steering toward the cruising speed, per unit of speed short of it.
     pub cruise: f32,
-    /// Weak centering so the flock stays on the canvas.
     pub gravity: f32,
 }
 
@@ -91,7 +69,6 @@ impl Force for Boids {
         let sep2 = self.separation_radius * self.separation_radius;
         for i in 0..nodes.len() {
             let mut force = Vector::ZERO;
-            // Separation: from everyone near, flockmate or not.
             for j in 0..nodes.len() {
                 if i == j {
                     continue;
@@ -117,12 +94,10 @@ impl Force for Boids {
                 force += (mean_velocity - velocities[i]) * self.alignment;
                 force += (centre - nodes[i].2) * self.cohesion;
             }
-            // Cruise: keep a heading, so a still flock starts and a fast one slows.
             let speed = velocities[i].length();
             if speed > 1e-3 {
                 force += velocities[i] / speed * ((self.cruise_speed - speed) * self.cruise);
             } else {
-                // A body with no heading takes one from its index, deterministically.
                 let angle = i as f32 * 2.399_963;
                 force += Vector::new(angle.cos(), angle.sin()) * (self.cruise_speed * self.cruise);
             }
@@ -137,13 +112,7 @@ impl Force for Boids {
     }
 }
 
-/// Separation is a pair potential (E). Cohesion toward each node's own
-/// mates is a gradient in the metric of mate counts (Em); alignment and the
-/// cruise read velocity (N).
 impl Declared for Boids {
-    /// Separation at contact, its taper `1 − d/R` included, and the
-    /// centring at the unit length; F5 names no reference for steering or
-    /// the cruise.
     fn scale(&self, term: usize) -> Option<crate::scale::Scale> {
         let taper = f64::from(1.0 - crate::scale::CONTACT / self.separation_radius).max(0.0);
         match term {
@@ -256,9 +225,6 @@ impl Declared for Boids {
         Some(Box::new(only))
     }
 
-    /// Separation `s(ln(R/d) + d/R − 1)` within the radius (joined smoothly
-    /// below one unit), cohesion `(c/2)Σ|xᵢ − xⱼ|²` over the mates, centring
-    /// `(g/2)|x|²`.
     fn energy(&self, term: usize, layout: &Layout<'_>) -> Option<f64> {
         match term {
             0 => {
@@ -299,8 +265,6 @@ impl Declared for Boids {
         }
     }
 
-    /// Each node's mate count: the averaging that makes cohesion and
-    /// alignment a gradient only in this metric.
     fn metric(&self, term: usize, layout: &Layout<'_>) -> Option<Vec<f64>> {
         if term != 1 && term != 2 {
             return None;
@@ -320,8 +284,6 @@ mod tests {
     use crate::Simulation;
     use euclid::default::Point2D;
 
-    /// The law's claim: a connected flock keeps moving, and its members move
-    /// the same way — headings aligned — after 600 ticks.
     #[test]
     fn a_flock_moves_together() {
         let keys: Vec<NodeKey> = (0..6).map(NodeKey::new).collect();
@@ -333,7 +295,6 @@ mod tests {
                 Point2D::new((i % 3) as f32 * 70.0, (i / 3) as f32 * 70.0),
             )
         }));
-        // A path through all six: every node has flockmates.
         sim.sync_edges(keys.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>());
         sim.set_forces(vec![Box::new(Boids::default())]);
         for _ in 0..600 {

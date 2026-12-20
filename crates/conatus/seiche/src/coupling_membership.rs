@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Reference-point membership and explicit owner entry callbacks (F204/F205).
 use crate::{CouplingBinding, CouplingTargetIdentity, CouplingTraceSession, FieldClock, NodeKey};
 #[cfg(feature = "engine")]
 use numen::{CouplingId, FieldId};
@@ -27,9 +20,6 @@ pub enum CouplingMembershipChange {
 
 pub use seiche_model::CouplingMembershipCause;
 
-/// A callback is explicitly installed by the owner. Unknown applets/responses
-/// are not implicitly executed. Completed means the callback returned success;
-/// it is separate from a physical body's write and integrator outcome.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CouplingEntryOutcome {
     NotRequested,
@@ -51,7 +41,6 @@ pub struct CouplingMembershipReport {
     pub binding: Arc<CouplingBinding>,
     pub node: NodeKey,
     pub identity: Option<CouplingTargetIdentity>,
-    /// None for a previously known appearance removed from the candidate set.
     pub target_index: Option<usize>,
     pub reference_point: Option<[f32; 2]>,
     pub previous: Option<CouplingEligibility>,
@@ -61,9 +50,6 @@ pub struct CouplingMembershipReport {
     pub entry_action: CouplingEntryOutcome,
 }
 
-/// Latest tick only, bounded by the live coupling/body set. Callbacks run once
-/// synchronously at observation, so a slow host cannot replay or lose them by
-/// folding/discarding diagnostic frames. Callbacks own their thread/authority.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CouplingMembershipFrame {
     pub session: CouplingTraceSession,
@@ -190,8 +176,6 @@ impl MembershipRuntime {
                 node,
                 identity: binding.target_identities[i],
             };
-            // Repeated physical applications of one appearance are still traced
-            // separately, but must not multiply its membership/entry action.
             if !visited.insert(appearance) {
                 continue;
             }
@@ -244,8 +228,6 @@ impl MembershipRuntime {
                 },
             );
         }
-        // Retain known non-candidates while their actual body remains: a query
-        // removing and later restoring one appearance is a later transition.
         let mut departed: Vec<_> = members
             .seen
             .iter()
@@ -288,7 +270,6 @@ impl MembershipRuntime {
                     identity_ambiguous,
                 ));
             }
-            // An identity replaced on the same body cannot accumulate history.
             if handle.is_none()
                 || handle != seen.body
                 || current.iter().any(|a| a.node == appearance.node)
@@ -331,8 +312,6 @@ struct Observation {
     cause: CouplingMembershipCause,
 }
 #[cfg(feature = "engine")]
-/// How an entry is acted on: by the installed handler on this thread, or left
-/// pending for the owner's side to run (the relay).
 #[derive(Clone, Copy)]
 struct Entry<'a> {
     handler: Option<&'a CouplingEntryHandler>,
@@ -406,8 +385,6 @@ fn report(
 }
 
 impl CouplingMembershipReport {
-    /// This entry as the event a relay reports; `coupling` is the binding's
-    /// index in the live list.
     pub(crate) fn entry_event(&self, coupling: usize) -> seiche_model::CouplingEntryEvent {
         seiche_model::CouplingEntryEvent {
             step: self.step,

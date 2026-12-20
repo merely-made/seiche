@@ -1,19 +1,8 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Content grids at drawn pool bases walk, hit for hit, as the same bricks
-//! do in a standalone `BrickMap`, and both match the exact walk (S4).
-
 use super::*;
 use crate::ContentMap;
 
-/// A drawn content: its address, grid in bricks, and solid bricks' bytes.
 type Content = ([u8; 32], [u32; 3], BTreeMap<[u32; 3], Vec<u8>>);
 
-/// Drawn contents: grids up to 4 bricks a side, each voxel solid by a drawn
-/// share in [`material_of`]'s materials.
 fn contents(stream: &mut Stream, count: usize) -> Vec<Content> {
     (0..count)
         .map(|i| {
@@ -57,8 +46,6 @@ fn content_walks_match_a_standalone_map_and_the_exact_walk() {
     };
     let mut map =
         ContentMap::with_limits(BrickProjectionRevision(0), 3, 1024, 4, 16, card).unwrap();
-    // A drawn prefix first, so later contents land at bases other than the
-    // first pages.
     let split = 1 + stream.below(6) as usize;
     let wanted = |range: std::ops::Range<usize>| {
         drawn[range]

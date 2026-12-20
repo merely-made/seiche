@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The site store: bricks that differ from a product-derived baseline,
-//! content-addressed, under one revision, with a revision log at brick grain
-//! (Isocosm rulings 330, 331, 1312; Seiche's hunk seams plan, S1).
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
@@ -18,25 +8,14 @@ use crate::{
     split_voxel_address,
 };
 
-/// The domain that opens every brick address.
 const BRICK_DOMAIN: &[u8] = b"nisus.brick";
 
-/// A site's volume as the bricks that differ from a baseline the product
-/// derives, keyed by chunk, their cells stored once per content address.
-///
-/// `nisus` never derives a baseline: each write takes a closure that answers
-/// a chunk's baseline cells in Y-Z-X order. The revision log is projection
-/// policy, kept for consumers that read changes by revision, and is neither
-/// saved nor compared.
 #[derive(Clone, Debug)]
 pub struct SiteStore<T> {
     extent: [u32; 3],
     revision: u64,
-    /// chunk: (content address, baseline address).
     deviations: BTreeMap<[i64; 3], ([u8; 32], [u8; 32])>,
-    /// address: (cells in Y-Z-X order, holder count).
     contents: BTreeMap<[u8; 32], (Box<[T]>, u32)>,
-    /// (revision, chunks that write changed), oldest first.
     log: VecDeque<(u64, Box<[[i64; 3]]>)>,
     retain: usize,
 }
@@ -52,10 +31,8 @@ impl<T: PartialEq> PartialEq for SiteStore<T> {
 
 impl<T: Eq> Eq for SiteStore<T> {}
 
-/// A touched chunk's edit count and its edits by index: (local, value).
 type StagedCells<T> = (usize, BTreeMap<usize, ([u32; 3], T)>);
 
-/// A chunk touched by a write, staged before anything mutates.
 struct Staged<T> {
     chunk: [i64; 3],
     requested: usize,
@@ -65,13 +42,6 @@ struct Staged<T> {
 }
 
 impl<T: Clone + Eq + Serialize> SiteStore<T> {
-    /// An empty store: every brick reads as its baseline, at revision 0.
-    ///
-    /// # Errors
-    ///
-    /// Refuses an extent with a zero axis (`EmptyExtent`), an axis past
-    /// `i32::MAX` (`ExtentTooLarge`) or a cell count past `usize`
-    /// (`CellCountOverflow`).
     pub fn new(extent: [u32; 3], retain: usize) -> Result<Self, VoxelChunkError> {
         cell_count(extent)?;
         Ok(Self {
@@ -92,31 +62,26 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
         self.revision
     }
 
-    /// Log entries kept; a loaded store keeps none until this is set.
     pub const fn retain(&self) -> usize {
         self.retain
     }
 
-    /// Set how many log entries are kept, trimming the oldest.
     pub fn set_retain(&mut self, retain: usize) {
         self.retain = retain;
         self.trim_log();
     }
 
-    /// A chunk's deviation cells in Y-Z-X order; `None` reads its baseline.
     pub fn deviation(&self, chunk: [i64; 3]) -> Option<&[T]> {
         let (content, _) = self.deviations.get(&chunk)?;
         self.contents.get(content).map(|(cells, _)| &cells[..])
     }
 
-    /// One store cell; `None` reads the baseline.
     pub fn get(&self, cell: [i64; 3]) -> Option<&T> {
         let address = split_voxel_address(cell, self.extent).ok()?;
         let cells = self.deviation(address.chunk)?;
         cells.get(self.index(address.local))
     }
 
-    /// Every deviation in chunk order.
     pub fn deviations(&self) -> impl Iterator<Item = ([i64; 3], &[T])> {
         self.deviations.iter().filter_map(|(chunk, (content, _))| {
             self.contents
@@ -133,24 +98,7 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
         self.contents.len()
     }
 
-    /// Write store cells under the revision, one patch per touched chunk in
-    /// chunk order. `baseline` is called at most once per chunk per write,
-    /// only for a touched chunk without a deviation, and answers its cells
-    /// in Y-Z-X order.
-    ///
-    /// # Errors
-    ///
-    /// Refuses, leaving the store unchanged: a revision other than the
-    /// current one (`StaleRevision`); more than `max_edits` edits
-    /// (`BatchTooLarge`); a baseline the closure does not answer
-    /// (`MissingBaseline`) or answers with the wrong cell count
-    /// (`BaselineLength`); a changing write at `u64::MAX`
-    /// (`RevisionOverflow`).
-    ///
-    /// # Panics
-    ///
-    /// When `T`'s own `Serialize` fails, which plain cell data cannot.
-    #[allow(clippy::type_complexity)] // the patch list is the seam's contract
+    #[allow(clippy::type_complexity)]
     pub fn apply_edits(
         &mut self,
         expected_revision: u64,
@@ -184,7 +132,6 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
             previous_revision
         };
 
-        // Nothing below refuses.
         let mut changed = Vec::new();
         let mut patches = Vec::with_capacity(staged.len());
         for chunk in staged {
@@ -218,13 +165,6 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
         Ok(patches)
     }
 
-    /// The chunks changed after a consumer's last-read `revision`.
-    ///
-    /// # Errors
-    ///
-    /// Refuses a revision past the store's (`LogAhead`) and one older than
-    /// the log holds (`LogBehind`), after which the consumer rebuilds from
-    /// [`Self::deviations`] and its baseline.
     pub fn changes_since(&self, revision: u64) -> Result<BTreeSet<[i64; 3]>, VoxelChunkError> {
         if revision == self.revision {
             return Ok(BTreeSet::new());
@@ -253,12 +193,6 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
             .collect())
     }
 
-    /// Patches as occupancy edits in store cells (`chunk * extent + local`),
-    /// omitting material-only changes.
-    ///
-    /// # Errors
-    ///
-    /// Refuses a store cell outside `i32` on any axis (`StoreCellTooLarge`).
     pub fn occupancy_edits(
         &self,
         patches: &[([i64; 3], VoxelPatch<T>)],
@@ -296,14 +230,11 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
         Ok(edits)
     }
 
-    /// Each touched chunk's cells after the edits, in chunk order; nothing
-    /// mutates.
     fn stage(
         &self,
         edits: Vec<([i64; 3], T)>,
         baseline: &mut impl FnMut([i64; 3]) -> Option<Vec<T>>,
     ) -> Result<Vec<Staged<T>>, VoxelChunkError> {
-        // chunk: (requested, index: (local, value)); a later edit replaces.
         let mut by_chunk: BTreeMap<[i64; 3], StagedCells<T>> = BTreeMap::new();
         for (cell, value) in edits {
             let address = split_voxel_address(cell, self.extent)?;
@@ -358,7 +289,6 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
         Ok(staged)
     }
 
-    /// Drop a chunk's deviation, releasing its content.
     fn release(&mut self, chunk: [i64; 3]) {
         let Some((content, _)) = self.deviations.remove(&chunk) else {
             return;
@@ -391,12 +321,6 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
     }
 }
 
-/// SHA-256 over `nisus.brick`, the extent as three little-endian `u32`, and
-/// the postcard encoding of `cells` in Y-Z-X order.
-///
-/// # Panics
-///
-/// When `T`'s own `Serialize` fails, which plain cell data cannot.
 pub fn brick_address<T: Serialize>(extent: [u32; 3], cells: &[T]) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(BRICK_DOMAIN);
@@ -409,7 +333,6 @@ pub fn brick_address<T: Serialize>(extent: [u32; 3], cells: &[T]) -> [u8; 32] {
         .into()
 }
 
-/// Streams postcard's bytes into the hash, so no buffer is built.
 struct HashFlavor(Sha256);
 
 impl postcard::ser_flavors::Flavor for HashFlavor {

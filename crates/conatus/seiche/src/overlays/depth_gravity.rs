@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Depth gravity: depth from a root drives one axis.
-//!
-//! Each node is pulled along a direction to the coordinate its depth earns
-//! — roots at the top, leaves `depth · spacing` below — while the law keeps
-//! doing everything else across the other axis. The donor's `DepthGravity`
-//! extra (its sediment preset), over any law. Depths are the host's (a BFS
-//! from the roots it chooses); a node without one feels nothing.
-
 use std::collections::HashMap;
 
 #[cfg(feature = "engine")]
@@ -29,11 +15,8 @@ use crate::{ForceContext};
 #[derive(Clone, Debug)]
 pub struct DepthGravity {
     depth_of: HashMap<NodeKey, u32>,
-    /// The axis depth runs along (normalized on use); `(0, 1)` is downward.
     pub direction: (f32, f32),
-    /// World units per level of depth.
     pub spacing: f32,
-    /// Pull per unit of offset from the depth's coordinate.
     pub strength: f32,
 }
 
@@ -97,7 +80,6 @@ impl Declared for DepthGravity {
         )]
     }
 
-    /// `(s/2)(depth·h − x·â)²`: the pull acts along the axis only.
     fn energy(&self, _term: usize, layout: &Layout<'_>) -> Option<f64> {
         let (ax, ay) = {
             let (x, y) = (f64::from(self.direction.0), f64::from(self.direction.1));
@@ -106,7 +88,6 @@ impl Declared for DepthGravity {
         };
         Some(harmonic(f64::from(self.strength), layout, |i| {
             let depth = *self.depth_of.get(&layout.nodes[i].0)?;
-            // The target moves the axis component only.
             let (x, y) = layout.at(i);
             let along = x * ax + y * ay;
             let wanted = f64::from(depth) * f64::from(self.spacing);
@@ -121,7 +102,6 @@ mod tests {
     use crate::{Boundary, EdgeSpring, NodeExclusion, Simulation};
     use euclid::default::Point2D;
 
-    /// A small tree laid out flat ends ordered by depth along the axis.
     #[test]
     fn a_tree_reads_top_down() {
         let keys: Vec<NodeKey> = (0..7).map(NodeKey::new).collect();
@@ -131,7 +111,6 @@ mod tests {
                 .enumerate()
                 .map(|(i, &k)| (k, Point2D::new(i as f32 * 70.0, 0.0))),
         );
-        // 0 -> 1, 2 ; 1 -> 3, 4 ; 2 -> 5, 6
         sim.sync_edges(vec![
             (keys[0], keys[1]),
             (keys[0], keys[2]),

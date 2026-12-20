@@ -1,13 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl Physics {
-    /// A new in-thread backend over `sim`, with an initial settle budget.
 #[cfg(feature = "engine")]
     pub fn inline(sim: Simulation, initial_settle: u32) -> Self {
         #[cfg(feature = "engine")]
@@ -21,20 +14,12 @@ impl Physics {
         })
     }
 
-    /// Move the simulation onto an [`armillary`] actor thread (always-offload).
-    /// A no-op if already offloaded. `wake` pokes the host's event loop when a
-    /// snapshot is ready. The actor inherits the current settle budget so an
-    /// in-flight first settle continues uninterrupted across the move.
     #[cfg(feature = "actor")]
     pub fn offload(&mut self, wake: Wake) {
         let Physics::Inline(inline) = self else {
             return;
         };
-        // Move the real simulation out (swap in a throwaway empty one) so it can
-        // be built-into the actor thread; `Simulation: Send` makes this sound.
         let mut sim = std::mem::replace(&mut inline.sim, Simulation::new());
-        // An entry handler cannot cross to the actor's thread: it stays here, and
-        // the simulation reports entries as events for it (the entry relay).
         let handler = sim.take_coupling_entry_handler();
         sim.set_coupling_entry_relay(handler.is_some());
         let entry = entry_relay::EntryRelay::starting(
@@ -83,11 +68,6 @@ impl Physics {
         });
     }
 
-    /// A backend whose simulation runs on the far side of `transport` (a Web
-    /// Worker): no simulation is built here. The host sends it the state a
-    /// fresh simulation needs as data commands, which queue in order until the
-    /// far side says `Ready`, and folds the updates it sends back. See
-    /// [`Transport`].
     pub fn remote(transport: Box<dyn Transport>) -> Self {
         Physics::Remote(ActorPhysics {
             field_clock: crate::FieldClock::default(),
@@ -105,8 +85,6 @@ impl Physics {
         })
     }
 
-    /// Whether the far side of a remote backend has said `Ready` (always true
-    /// for the other backends). Commands before then queue and replay.
     pub fn is_ready(&self) -> bool {
         match self {
             Physics::Remote(ActorPhysics {
@@ -117,9 +95,6 @@ impl Physics {
         }
     }
 
-    /// Whether the simulation ticks on the caller's thread. A host keeps a
-    /// cache that only an in-thread build can share (the canvas's channel
-    /// registry) on the inline path, and sends data to any other backend.
     pub fn runs_inline(&self) -> bool {
         #[cfg(feature = "engine")]
         {
@@ -131,8 +106,6 @@ impl Physics {
         }
     }
 
-    /// Set the simulation speed: ticks per frame at the fixed [`TICK_DT`].
-    /// The trajectory does not depend on it.
     pub fn set_speed(&mut self, speed: Speed) {
         match self {
             #[cfg(feature = "engine")]
@@ -157,9 +130,6 @@ impl Physics {
         }
     }
 
-    /// Bound a frame's ticks above real time (see [`StepBudget`]). Offloaded,
-    /// only the allowance and the margin cross to the actor, which measures on
-    /// its own clock; the host's clock function is not sent.
     pub fn set_step_budget(&mut self, budget: Option<StepBudget>) {
         match self {
             #[cfg(feature = "engine")]
@@ -172,7 +142,6 @@ impl Physics {
         }
     }
 
-    /// The step budget last set, as the host gave it.
     pub fn step_budget(&self) -> Option<StepBudget> {
         match self {
             #[cfg(feature = "engine")]
@@ -181,7 +150,6 @@ impl Physics {
         }
     }
 
-    /// Ticks run, the effective speed, and whether the budget bound.
     pub fn pace(&self) -> PaceStats {
         match self {
             #[cfg(feature = "engine")]
@@ -190,7 +158,6 @@ impl Physics {
         }
     }
 
-    /// Extend the settle budget to at least `ticks` (start / prolong a settle).
     pub fn settle(&mut self, ticks: u32) {
         match self {
             #[cfg(feature = "engine")]
@@ -213,8 +180,6 @@ impl Physics {
         }
     }
 
-    /// Stop current stepping, including perpetual scenes. A later positive
-    /// settle resumes; a new drag can temporarily step while held.
     pub fn halt(&mut self) {
         match self {
             #[cfg(feature = "engine")]
@@ -235,8 +200,6 @@ impl Physics {
         }
     }
 
-    /// Tell the backend whether a drag is in progress (keep ticking so the
-    /// pinned node's neighbors react through the springs).
     pub fn set_dragging(&mut self, dragging: bool) {
         match self {
             #[cfg(feature = "engine")]
@@ -247,7 +210,6 @@ impl Physics {
         }
     }
 
-    /// Whether the layout is still moving (settle in progress or a node dragged).
     pub fn is_settling(&self) -> bool {
         match self {
             #[cfg(feature = "engine")]
@@ -256,9 +218,6 @@ impl Physics {
         }
     }
 
-    /// Fold the layout into `view` **without stepping** — for a host that
-    /// synced bodies and must read or draw them before the next frame.
-    /// Offloaded, this drains only what the actor has already emitted.
     pub fn refresh(&mut self, view: &mut LayoutView) {
         match self {
             #[cfg(feature = "engine")]
@@ -270,14 +229,6 @@ impl Physics {
         }
     }
 
-    /// Advance one frame, folding the latest positions into `view`, and return
-    /// whether the layout is still settling.
-    ///
-    /// - Inline: owe one frame-equivalent ([`TICK_DURATION`]) at the speed, so
-    ///   one tick a call at real time, and snapshot. Deterministic callers own
-    ///   their tick count: a fraction from elapsed-time driving does not carry.
-    /// - Actor: drain the update channel, applying the most recent snapshot
-    ///   (older queued ones are superseded — only the freshest layout matters).
     pub fn advance_frame(&mut self, view: &mut LayoutView) -> bool {
         match self {
             #[cfg(feature = "engine")]
@@ -289,8 +240,6 @@ impl Physics {
         }
     }
 
-    /// The node bodies' rms speed (see [`Simulation::rms_speed`]): live
-    /// inline, the last folded snapshot's offloaded. (G7, F46.)
     pub fn rms_speed(&self) -> f32 {
         match self {
             #[cfg(feature = "engine")]
@@ -299,10 +248,6 @@ impl Physics {
         }
     }
 
-    /// Why the layout keeps moving, for a host's diagnostics: whether the
-    /// world asks for ticks of its own (a scene, or a force such as a flow
-    /// that has not converged), and the settle budget left. The actor reports
-    /// neither and answers `(false, 0)`.
     pub fn tick_demand(&self) -> (bool, u32) {
         match self {
             #[cfg(feature = "engine")]

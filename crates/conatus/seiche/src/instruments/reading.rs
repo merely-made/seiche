@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! One term's readings on a fixture, the tolerances they are judged by, and
-//! what each declared class predicts of them. Split from the instruments
-//! themselves to keep both files under the workspace's size ceiling.
-
 use super::{isolated};
 #[cfg(feature = "engine")]
 use super::{balance, descent, gradient_error, jacobian_asymmetry, loop_work, persistent_motion, velocity_read};
@@ -17,30 +7,18 @@ use super::{Probe};
 use super::{Vector};
 use crate::Force;
 
-/// Tolerances, each a fraction of the instrument's own scale.
 pub mod tolerance {
-    /// The largest single rise of an energy, against its whole fall.
     pub const RISE: f64 = 1e-3;
-    /// `‖M·F + ∇U‖ / ‖∇U‖`.
     pub const GRADIENT: f64 = 1e-2;
-    /// `|Σ wᵢFᵢ| / Σ wᵢ|Fᵢ|`.
     pub const BALANCE: f64 = 1e-4;
-    /// Net work around a loop, against its absolute work.
     pub const LOOP_WORK: f64 = 1e-3;
-    /// The Jacobian's antisymmetric part, against the whole.
     pub const JACOBIAN: f64 = 2e-2;
-    /// Late kinetic energy against the early peak.
     pub const MOTION: f32 = 1e-3;
-    /// Change in force when the bodies move.
     pub const VELOCITY: f64 = 1e-6;
 }
 
-/// The loop's size in world units, per body.
 const LOOP_AMPLITUDE: f32 = 40.0;
 
-/// A test of conservativeness for a term with no energy. Jacobian symmetry
-/// is the one [`Reading::agrees`] judges by (F14); the other two are
-/// diagnostics, read through [`Reading::agrees_by`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Candidate {
     LoopWork,
@@ -52,18 +30,12 @@ impl Candidate {
     pub const ALL: [Candidate; 3] = [Candidate::LoopWork, Candidate::Jacobian, Candidate::Motion];
 }
 
-/// One term's readings on one fixture: the worst over the starts, except the
-/// two finite-difference candidates, kept per start and judged by their
-/// median, since a start that puts a pair across a cutoff or a cell boundary
-/// reads that kink rather than the term.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reading {
     pub term: crate::Term,
     pub rise: Option<f64>,
     pub gradient: Option<f64>,
-    /// In the term's metric, for an internal term.
     pub balance: Option<f64>,
-    /// The same with every weight one.
     pub identity_balance: Option<f64>,
     pub loop_work: Vec<f64>,
     pub jacobian: Vec<f64>,
@@ -71,16 +43,12 @@ pub struct Reading {
     pub velocity: f64,
 }
 
-/// The middle value (the upper of the two middles for an even count).
 pub fn median(values: &[f64]) -> f64 {
     let mut sorted = values.to_vec();
     sorted.sort_by(f64::total_cmp);
     sorted.get(sorted.len() / 2).copied().unwrap_or(0.0)
 }
 
-/// Read term `term` of the force `make` builds, at each of `starts`. `make`
-/// is called afresh wherever a reading would otherwise inherit state (a
-/// clock, a phase, a kick).
 #[cfg(feature = "engine")]
 pub fn read(
     probe: &mut Probe,
@@ -147,7 +115,6 @@ pub fn read(
 }
 
 impl Reading {
-    /// Whether `candidate` calls the term conservative.
     pub fn conservative(&self, candidate: Candidate) -> bool {
         match candidate {
             Candidate::LoopWork => median(&self.loop_work) <= tolerance::LOOP_WORK,
@@ -156,17 +123,10 @@ impl Reading {
         }
     }
 
-    /// Whether the readings agree with the declared class: the energy
-    /// instruments for E and Em, balance for an internal term, Jacobian
-    /// symmetry as the descent test (F14), and the velocity check beside it,
-    /// so a term that reads velocity must declare N (F15). A K term writes
-    /// state and is not read here.
     pub fn agrees(&self) -> Result<(), String> {
         self.agrees_by(Candidate::Jacobian)
     }
 
-    /// The same, conservativeness judged by `candidate`: the diagnostics'
-    /// view.
     pub fn agrees_by(&self, candidate: Candidate) -> Result<(), String> {
         use crate::Class;
         let name = self.term.name;

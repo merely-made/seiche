@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! S1's done-conditions over seeded draws, each beside a hand-built control.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use sha2::{Digest, Sha256};
@@ -16,7 +8,6 @@ use crate::hex;
 const EXTENT: [u32; 3] = [8, 8, 8];
 const CELLS: usize = 512;
 
-/// A domain-separated SHA-256 draw, as Isometer's hunk tests draw.
 fn draw(seed: u64, domain: &str, values: &[i64]) -> u64 {
     let mut hash = Sha256::new();
     hash.update(seed.to_le_bytes());
@@ -32,8 +23,6 @@ fn span(seed: u64, domain: &str, values: &[i64], low: i64, high: i64) -> i64 {
     low + (draw(seed, domain, values) % (high - low + 1) as u64) as i64
 }
 
-/// A seeded layered baseline: ground below a drawn surface per column,
-/// strata by height, drawn voids. Values 0 to 63.
 fn baseline_cell(seed: u64, cell: [i64; 3]) -> u8 {
     let [x, y, z] = cell;
     let surface = span(seed, "surface", &[x.div_euclid(4), z.div_euclid(4)], -6, 10);
@@ -78,7 +67,6 @@ fn baseline(seed: u64) -> impl FnMut([i64; 3]) -> Option<Vec<u8>> {
     move |chunk| Some(baseline_cells(seed, chunk))
 }
 
-/// The dense oracle: every written cell, cell by cell.
 #[derive(Default, Clone)]
 struct Oracle(BTreeMap<[i64; 3], u8>);
 
@@ -98,8 +86,6 @@ fn read(store: &SiteStore<u8>, seed: u64, cell: [i64; 3]) -> u8 {
         .unwrap_or_else(|| baseline_cell(seed, cell))
 }
 
-/// Cells in a drawn box spanning negative coordinates; a share put the
-/// baseline's own value back.
 fn drawn_write(seed: u64, write: i64, oracle: &Oracle) -> Vec<([i64; 3], u8)> {
     let count = span(seed, "count", &[write], 1, 40);
     let low = [0, 1, 2].map(|k| span(seed, "low", &[write, k], -20, 4));
@@ -121,7 +107,6 @@ fn drawn_write(seed: u64, write: i64, oracle: &Oracle) -> Vec<([i64; 3], u8)> {
         .collect()
 }
 
-/// Invariants 1 and 2 against recomputed baselines.
 fn check_invariants(store: &SiteStore<u8>, seed: u64) {
     let mut holders: BTreeMap<[u8; 32], u32> = BTreeMap::new();
     for (chunk, (content, base)) in &store.deviations {
@@ -169,13 +154,11 @@ fn the_store_reads_as_the_dense_oracle_and_undoes_to_nothing() {
                 }
                 oracle.0.insert(cell, value);
             }
-            // One patch per touched chunk, in chunk order.
             assert_eq!(
                 result.iter().map(|(c, _)| *c).collect::<BTreeSet<_>>(),
                 touched
             );
             assert!(result.windows(2).all(|w| w[0].0 < w[1].0));
-            // Invariant 5: one revision per changing write, logging what changed.
             if changed.is_empty() {
                 restoring_writes += 1;
                 assert_eq!(store.revision(), before);
@@ -207,7 +190,6 @@ fn the_store_reads_as_the_dense_oracle_and_undoes_to_nothing() {
         assert!(restoring_writes > 0, "no write put the baseline back");
         assert!(store.deviation_count() > 0);
 
-        // Undo: every kept patch's previous values, in reverse order.
         for result in patches.iter().rev() {
             let previous: Vec<_> = result
                 .iter()
@@ -233,7 +215,6 @@ fn the_store_reads_as_the_dense_oracle_and_undoes_to_nothing() {
 
 #[test]
 fn shared_content_is_stored_once() {
-    // Control: two chunks set to the same cells hold one content.
     let mut store = SiteStore::new(EXTENT, 8).unwrap();
     let flat = |_: [i64; 3]| Some(vec![0u8; CELLS]);
     store
@@ -268,7 +249,6 @@ fn refusals_leave_the_store_byte_identical() {
             0 => store.apply_edits(revision + 1, 64, edits, baseline(seed)),
             1 => store.apply_edits(revision, edits.len() - 1, edits, baseline(seed)),
             2 => store.apply_edits(revision, 64, edits, |chunk| {
-                // Only an already-deviated chunk can avoid this.
                 calls += 1;
                 (chunk[0] == i64::MIN).then(Vec::new)
             }),
@@ -323,7 +303,6 @@ fn consumers_read_changes_at_their_own_cadence() {
         let retain = 12;
         let mut store = SiteStore::new(EXTENT, retain).unwrap();
         let mut oracle = Oracle::default();
-        // (last read, cadence)
         let mut consumers = [(0u64, 3i64), (0u64, 17)];
         let mut truth: Vec<BTreeSet<[i64; 3]>> = vec![BTreeSet::new()];
         let mut behind = 0;
@@ -355,7 +334,6 @@ fn consumers_read_changes_at_their_own_cadence() {
                         assert_eq!(since, *last);
                         assert!(store.revision() - *last > retain as u64);
                         assert_eq!(oldest, store.revision() - retain as u64);
-                        // The rebuild: deviations over the baseline.
                         let mut rebuilt: BTreeMap<[i64; 3], Vec<u8>> = BTreeMap::new();
                         for (chunk, cells) in store.deviations() {
                             rebuilt.insert(chunk, cells.to_vec());
@@ -382,7 +360,6 @@ fn consumers_read_changes_at_their_own_cadence() {
             Err(VoxelChunkError::LogAhead { .. })
         ));
         assert!(store.changes_since(revision).unwrap().is_empty());
-        // Control: no retention answers only the current revision.
         store.set_retain(0);
         assert!(matches!(
             store.changes_since(revision - 1),
@@ -456,18 +433,14 @@ fn brick_addresses_are_fixed_and_cells_order_as_ground_does() {
     let address = brick_address(EXTENT, &cells);
     assert_eq!(
         hex(&address),
-        // Recorded 2026-12-09; equal to a by-hand SHA-256 of the domain, the
-        // extent and postcard's varint length 512 then the bytes.
         "58f60377df2a898c402e77bfad6de867bb9051d5c9735435e9b975e565a1dfe1",
         "the brick address of the fixed brick changed"
     );
-    // Control: the extent is part of the address.
     assert_ne!(
         brick_address([8, 8, 4], &cells[..256]),
         brick_address([8, 4, 8], &cells[..256])
     );
 
-    // A u8 store orders cells as Isometer's `Ground`: (y * 8 + z) * 8 + x.
     let seed = 1312;
     let mut store = SiteStore::new(EXTENT, 0).unwrap();
     let edits: Vec<_> = (0..64)
@@ -523,7 +496,6 @@ fn occupancy_edits_follow_solid_transitions_in_store_cells() {
             assert_eq!(got, expected);
         }
     }
-    // Past i32: refused.
     let mut store = SiteStore::new(EXTENT, 0).unwrap();
     let far = i64::from(i32::MAX) + 3;
     let patches = store

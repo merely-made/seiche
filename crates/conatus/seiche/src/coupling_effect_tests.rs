@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::Simulation;
 use euclid::default::Point2D;
@@ -25,7 +19,6 @@ fn trajectory(name: &str, response: CouplingResponse, field: FieldDefinition, tr
             .set_linvel(Vector::new(20.0, -7.0), true);
     }
     sim.pin(keys[0], Point2D::new(40.0, -30.0));
-    // The third body is deliberately outside the captured target set.
     let targets = if name.starts_with("duplicate") {
         vec![keys[0], keys[1], keys[1]]
     } else {
@@ -55,9 +48,6 @@ fn trajectory(name: &str, response: CouplingResponse, field: FieldDefinition, tr
     hash
 }
 
-/// A black-box receipt over the complete trajectory, captured on the original
-/// executor before the effect evaluation refactor. This detects altered float
-/// operations, duplicate-target behavior, pin handling and integration order.
 #[test]
 fn execution_trajectory_receipt() {
     let scalar = || FieldDefinition::Scalar(super::tests::paraboloid());
@@ -194,7 +184,6 @@ fn velocity_assignment_and_advection_have_distinct_hold_behavior() {
     let field = || FieldDefinition::Vector(VectorField::ConstVec { x: 2.0, y: -1.0 });
     let align = CouplingForce::new(CouplingResponse::AlignVelocity, 3.0, [node], field());
     let advect = CouplingForce::new(CouplingResponse::FlowAdvect, 3.0, [node], field());
-    // The existing velocity writer does not use the advection hold test.
     for dynamic in [true, false] {
         assert_eq!(
             align.evaluate_at(node, [5.0, 8.0], dynamic, 0.25).effect,

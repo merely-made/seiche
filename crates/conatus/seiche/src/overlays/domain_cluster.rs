@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Domain cluster: nodes drift toward the centroid of their group.
-//!
-//! The host groups nodes however it likes — by site, facet, relation family
-//! — and each node is pulled, weakly, toward its group's centre of mass,
-//! recomputed every tick. The donor's `DomainCluster` extra (its groups were
-//! eTLD+1), over any law; the pull is a bias the law's own forces still act
-//! against.
-
 use std::collections::HashMap;
 
 #[cfg(feature = "engine")]
@@ -28,12 +14,10 @@ use crate::{ForceContext};
 #[derive(Clone, Debug)]
 pub struct DomainCluster {
     group_of: HashMap<NodeKey, u32>,
-    /// Pull per unit distance from the group centroid.
     pub strength: f32,
 }
 
 impl DomainCluster {
-    /// Groups per node; a node absent here belongs to no group and feels nothing.
     pub fn new(groups: impl IntoIterator<Item = (NodeKey, u32)>) -> Self {
         Self {
             group_of: groups.into_iter().collect(),
@@ -99,7 +83,6 @@ impl Declared for DomainCluster {
         )]
     }
 
-    /// The within-group variance, `(s/2)·Σ|x − c_g|²`.
     fn energy(&self, _term: usize, layout: &Layout<'_>) -> Option<f64> {
         let mut sums: HashMap<u32, (f64, f64, f64)> = HashMap::new();
         for (i, (key, _)) in layout.nodes.iter().enumerate() {
@@ -131,8 +114,6 @@ mod tests {
     use crate::{Boundary, EdgeSpring, NodeExclusion, Simulation};
     use euclid::default::Point2D;
 
-    /// Two interleaved groups end with a smaller spread within each group
-    /// than without the overlay.
     #[test]
     fn groups_gather() {
         let run = |overlay: bool| {

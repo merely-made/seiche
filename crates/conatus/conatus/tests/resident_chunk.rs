@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Receipt for the resident chunk seam.
-//!
-//! The load-bearing assertion is allocation identity: the Burn tensor's
-//! CubeCL handle resolves to the same wgpu buffer range as the raw-kernel
-//! view. No plane contents are read back to establish that fact.
-
 #![cfg(feature = "resident")]
 
 use conatus::resident::{
@@ -29,7 +17,6 @@ fn setup() -> Option<burn::backend::wgpu::WgpuSetup> {
         power_preference: wgpu::PowerPreference::HighPerformance,
         compatible_surface: None,
         force_fallback_adapter: false,
-        // wgpu 30 limit bucketing, off so the test sees real limits.
         apply_limit_buckets: false,
     }))
     .ok()?;
@@ -119,9 +106,6 @@ fn burn_and_raw_views_are_the_same_cubecl_allocation() {
     assert_eq!(burn.stamp().valid_read_epoch, ReadEpoch::new(73));
     assert_eq!(raw.stamp(), burn.stamp());
 
-    // Resolve the primitive carried by the public Burn tensor, rather than
-    // trusting two metadata values both minted by Conatus. Its CubeCL handle
-    // must resolve to the exact raw buffer range.
     let primitive = burn
         .into_tensor()
         .try_into_primitive::<burn_wgpu::Wgpu>()
@@ -169,11 +153,6 @@ fn exact_plane_keeps_its_integer_type_in_the_raw_view() {
     ));
 }
 
-/// The lease export is the producing side's single definition of what
-/// crosses to a consumer, so its derived length must match the
-/// allocation it describes. A consumer sizing a copy from `shape`
-/// against a mismatched allocation would read whatever the pool placed
-/// next to this plane.
 #[test]
 fn a_lease_reports_the_bytes_its_shape_describes() {
     let Some(setup) = setup() else {
@@ -208,8 +187,6 @@ fn a_lease_reports_the_bytes_its_shape_describes() {
     assert_eq!(lease.buffer, view.allocation().buffer());
     assert_eq!(lease.offset, view.allocation().offset());
 
-    // The guard's negative case: a shape larger than the leased range
-    // must report that it does not fit, rather than being copied.
     let overshot = conatus::resident::SpatialLease {
         shape: [4, 3, 4],
         ..lease

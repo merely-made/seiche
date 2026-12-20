@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Shared Conatus resident chunk planes and their zero-copy consumer views.
-//!
-//! Allocation has one direction here: [`ResidentClient`] allocates each
-//! plane through CubeCL, then [`ResidentChunk`] lends Burn and raw wgpu
-//! arrangements of that allocation. Neither view imports or copies the
-//! plane, and this module deliberately offers no CPU whole-plane read.
-
 use std::{
     collections::BTreeMap,
     fmt,
@@ -30,15 +17,9 @@ use bytemuck::Pod;
 use cubecl::wgpu::{RuntimeOptions, WgpuDevice, WgpuSetup, init_device};
 use cubecl::{client::Client, server::Handle};
 
-/// Burn's view of one resident `f32` channel plane.
 #[cfg(feature = "burn")]
 pub type ResidentTensor = Tensor<3>;
 
-/// The host schedule epoch in which a materialized chunk is safe to read.
-///
-/// This is intentionally a host-issued number, not a frame counter hidden
-/// inside Conatus. The shared device scheduler decides when a submitted write
-/// becomes visible to its reader tenants.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ReadEpoch(u64);
 
@@ -52,25 +33,18 @@ impl ReadEpoch {
     }
 }
 
-/// Integer world bounds for a resident voxel chunk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChunkBounds {
     pub origin: [i64; 3],
     pub extent: [u32; 3],
 }
 
-/// A chunk-local dirty box, in cell coordinates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DirtyRegion {
     pub origin: [u32; 3],
     pub extent: [u32; 3],
 }
 
-/// One aligned replacement range inside a resident plane.
-///
-/// Several patches can be validated and published under one [`ChunkStamp`]
-/// with [`ResidentChunk::commit_plane_patches`]. The values are borrowed only
-/// for the duration of that queue write.
 #[derive(Clone, Copy, Debug)]
 pub struct PlanePatch<'a, T> {
     pub element_offset: usize,
@@ -86,20 +60,14 @@ impl<'a, T> PlanePatch<'a, T> {
     }
 }
 
-/// The fact-bearing class of a channel plane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlaneClass {
-    /// Canonical values such as occupancy, palette id, provenance, or flags.
     Exact,
-    /// Replay-exact numerical state stored as fixed point.
     FixedPoint,
-    /// Learned or derived state whose drift does not alter the record.
     Derived,
-    /// A work plane, candidate result, mask, or queue.
     Temporary,
 }
 
-/// The scalar representation held by one channel plane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlaneElementType {
     U8,
@@ -133,7 +101,6 @@ mod sealed {
     impl Sealed for f32 {}
 }
 
-/// A scalar that can be uploaded as a resident channel plane.
 pub trait ResidentElement: Pod + sealed::Sealed {
     const ELEMENT_TYPE: PlaneElementType;
 }
@@ -156,7 +123,6 @@ resident_elements! {
     f32 => F32,
 }
 
-/// A named plane in a resident bundle.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlaneId(String);
 
@@ -180,7 +146,6 @@ impl fmt::Display for PlaneId {
     }
 }
 
-/// Shape and scalar layout of one contiguous 3D plane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlaneLayout {
     pub shape: [usize; 3],
@@ -216,18 +181,12 @@ impl PlaneLayout {
     }
 }
 
-/// Authoritative snapshot metadata copied into every consumer view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChunkStamp {
     pub revision: u64,
     pub valid_read_epoch: ReadEpoch,
 }
 
-/// Identity of a byte range in one concrete wgpu buffer.
-///
-/// CubeCL may suballocate several planes from one buffer. Equality therefore
-/// checks the wgpu buffer object and the allocation's offset and size, rather
-/// than treating any two ranges in the same pooled buffer as one allocation.
 #[derive(Clone, Debug)]
 pub struct BufferIdentity {
     buffer: wgpu::Buffer,
@@ -261,10 +220,6 @@ impl PartialEq for BufferIdentity {
 
 impl Eq for BufferIdentity {}
 
-/// One raw-kernel arrangement of a resident plane.
-///
-/// The private CubeCL handle keeps this allocation range leased for as long
-/// as the raw view exists, even if its parent chunk is dropped.
 #[derive(Debug)]
 pub struct RawKernelView {
     allocation: BufferIdentity,
@@ -291,15 +246,6 @@ impl RawKernelView {
         self.stamp
     }
 
-    /// Everything a consumer outside this crate needs to read the plane,
-    /// and nothing it does not.
-    ///
-    /// Consumers that must not depend on a compute stack (a renderer, a
-    /// tracer) spell the lease in their own plain-wgpu terms; this is the
-    /// producing side's single definition of what those terms mean, so a
-    /// host assembling one cannot invent a field or drop the stamp. The
-    /// byte length is derived here rather than restated, which is the
-    /// error the consumer-side spellings cannot make on their own.
     pub fn lease(&self) -> SpatialLease<'_> {
         SpatialLease {
             buffer: self.allocation.buffer(),
@@ -311,7 +257,6 @@ impl RawKernelView {
         }
     }
 
-    /// A storage-buffer binding for the exact CubeCL allocation range.
     pub fn binding(&self) -> wgpu::BufferBinding<'_> {
         wgpu::BufferBinding {
             buffer: self.allocation.buffer(),
@@ -321,18 +266,6 @@ impl RawKernelView {
     }
 }
 
-/// The producing side's definition of a resident plane handed outward.
-///
-/// Deliberately plain: a buffer range, the shape and element type that
-/// range holds, and the stamp it was materialized at. A consumer needs
-/// exactly this much to copy or bind the plane, and needs no part of
-/// CubeCL or Burn to understand it.
-///
-/// `byte_len` is the load-bearing method. Consumers size their copies
-/// from `shape`, and a shape that disagrees with the allocation would
-/// walk off the end of the lease into whatever the pool put next to it,
-/// which is silent corruption rather than a fault. Checking it is the
-/// consumer's obligation and this makes it one line.
 #[derive(Clone, Copy, Debug)]
 pub struct SpatialLease<'a> {
     pub buffer: &'a wgpu::Buffer,
@@ -344,19 +277,15 @@ pub struct SpatialLease<'a> {
 }
 
 impl SpatialLease<'_> {
-    /// The bytes `shape` and `element_type` actually describe.
     pub fn byte_len(&self) -> u64 {
         (self.shape[0] * self.shape[1] * self.shape[2] * self.element_type.byte_width()) as u64
     }
 
-    /// Whether the described shape fits the leased range. A consumer that
-    /// copies without asking this can read a neighbouring allocation.
     pub fn fits(&self) -> bool {
         self.byte_len() <= self.size
     }
 }
 
-/// One Burn arrangement of a resident `f32` plane.
 #[cfg(feature = "burn")]
 #[derive(Clone, Debug)]
 pub struct BurnTensorView {
@@ -394,25 +323,14 @@ impl BurnTensorView {
     }
 }
 
-/// CubeCL registered on a host-owned wgpu device and queue.
-///
-/// [`Self::init`] consumes clones in [`WgpuSetup`]; it does not create a
-/// second wgpu device. A host that already registered CubeCL can use
-/// [`Self::from_registered_device`] instead.
 #[derive(Clone)]
 pub struct ResidentClient {
     compute: Client,
     device: WgpuDevice,
-    /// The host's wgpu device, when this client was built from it, so a
-    /// reader can poll map callbacks without blocking (see
-    /// [`Self::poll_device`]).
     wgpu_device: Option<wgpu::Device>,
-    /// Readbacks whose reader went away before they finished, polled to the
-    /// end here (see [`Self::adopt`]).
     orphans: Arc<Mutex<Vec<Orphan>>>,
 }
 
-/// A readback nobody waits for any more, kept alive until it completes.
 pub type Orphan = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 impl fmt::Debug for ResidentClient {
@@ -431,10 +349,6 @@ struct ResidentPlane {
     class: PlaneClass,
 }
 
-/// A bundle of typed, GPU-resident channel planes for one world chunk.
-///
-/// `I` is the world's own chunk identity type. Conatus does not mint a parallel
-/// identity model; the wing can carry its existing region key here directly.
 #[derive(Debug)]
 pub struct ResidentChunk<I> {
     client: ResidentClient,
@@ -445,7 +359,6 @@ pub struct ResidentChunk<I> {
     planes: BTreeMap<PlaneId, ResidentPlane>,
 }
 
-/// Construction and view errors for [`ResidentChunk`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ResidentChunkError {
     EmptyPlaneId,

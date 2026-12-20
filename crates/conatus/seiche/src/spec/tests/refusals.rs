@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[test]
@@ -79,7 +73,6 @@ fn unknown_presets_and_terms_fail_by_path() {
             at: PresetAt::Law,
         }
     );
-    // A law id where an overlay goes is unknown there.
     let misplaced = derive(with_overlays(
         Node::preset("springs"),
         vec![Node::preset("still")],
@@ -159,9 +152,7 @@ fn a_law_that_writes_state_is_refused_where_weights_scale_force() {
             }
         );
     }
-    // The control: Still alone, and Still as a stage, are runnable.
     assert!(derive(Node::preset("still")).is_ok());
-    // An overlay the catalog refuses on a law is refused, never dropped.
     assert_eq!(
         derive(with_overlays(
             Node::preset("still"),
@@ -173,7 +164,6 @@ fn a_law_that_writes_state_is_refused_where_weights_scale_force() {
             reason: "still refuses grid"
         }
     );
-    // And an overlay that writes state on a law that does: two writers.
     assert_eq!(
         derive(with_overlays(
             Node::preset("still"),

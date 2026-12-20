@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The coupling-entry relay against the inline backend: the same scenario
-//! drives an inline `Physics` (the handler runs inside the tick) and an
-//! offloaded one (the simulation reports events and the handler runs when the
-//! update is folded, one round trip later). What the host can see is the same:
-//! the handler's reports, the outcome in the membership frame, the positions.
-
 use std::sync::{Arc, Mutex};
 
 use numen::{
@@ -24,8 +12,6 @@ use crate::{
 
 const OUT: f32 = 1000.0;
 
-/// What a handler saw of one report, less the process-local session token and
-/// the binding's `Arc` identity.
 #[derive(Debug, PartialEq)]
 struct Seen {
     step: u64,
@@ -45,7 +31,6 @@ struct Seen {
 }
 
 fn force(nodes: &[NodeKey]) -> CouplingForce {
-    // Flowing, so a body inside the region moves and the positions tell.
     CouplingForce::new(
         CouplingResponse::FlowAdvect,
         1.0,
@@ -105,13 +90,10 @@ fn handler(log: &Log, refuse_node: Option<usize>) -> crate::CouplingEntryHandler
 #[derive(Clone, Copy, Debug)]
 enum Run {
     Inline,
-    /// Offloaded with the handler installed before the move.
     OffloadedAfterInstall,
-    /// Offloaded, then the handler installed over the command channel.
     OffloadedBeforeInstall,
 }
 
-/// Run one tick (or wait for the actor's) and fold it.
 fn tick(physics: &mut Physics, view: &mut LayoutView, ticks_so_far: &mut u64) {
     physics.settle(1);
     *ticks_so_far += 1;
@@ -155,20 +137,15 @@ fn scenario(run: Run, refuse_node: Option<usize>) -> Outcome {
     }
     let mut view = LayoutView::default();
     let mut ticks = 0;
-    // Outside, both out of the region: initial observations, no entries.
     tick(&mut physics, &mut view, &mut ticks);
-    // Both in: two entries.
     physics.seed(vec![(a, Point2D::new(0.0, 0.0)), (b, Point2D::new(10.0, 0.0))]);
     tick(&mut physics, &mut view, &mut ticks);
-    // One out and back in; a replaced coupling list; then an entry under it.
     physics.seed(vec![(a, Point2D::new(OUT, 0.0)), (b, Point2D::new(10.0, 0.0))]);
     tick(&mut physics, &mut view, &mut ticks);
     physics.set_coupling_forces(vec![force(&[a, b])]);
     tick(&mut physics, &mut view, &mut ticks);
     physics.seed(vec![(a, Point2D::new(-20.0, 5.0)), (b, Point2D::new(10.0, 0.0))]);
     tick(&mut physics, &mut view, &mut ticks);
-    // One more tick with a frame that carries an entry: a leaves and re-enters
-    // in two seeds around two ticks.
     physics.seed(vec![(a, Point2D::new(OUT, 0.0)), (b, Point2D::new(10.0, 0.0))]);
     tick(&mut physics, &mut view, &mut ticks);
     physics.seed(vec![(a, Point2D::new(30.0, 30.0)), (b, Point2D::new(10.0, 0.0))]);
@@ -249,8 +226,6 @@ fn a_refusal_reaches_the_frame_through_the_relay_as_it_does_inline() {
     }
 }
 
-/// The simulation, handed no host handler, reports nothing and runs nothing
-/// when the relay is off, and a relayed entry is the only thing a relay adds.
 #[test]
 fn without_a_handler_there_is_no_relay_and_the_frame_says_not_registered() {
     let (a, _) = (NodeKey::new(0), NodeKey::new(1));

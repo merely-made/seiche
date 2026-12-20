@@ -1,24 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Kinds: particle life over the graph.
-//!
-//! Each node has a *kind* (the host's choice: relation family, site,
-//! facet). A `k × k` matrix says how strongly kind `a` is drawn to or pushed
-//! from kind `b` — and it is asymmetric, which is the whole trick: `a` may
-//! chase `b` while `b` flees `a`, and out of that come the chasing, sorting
-//! and cell-like clustering the particle-life sims show. Within a short core
-//! radius every pair repels regardless, so bodies never collapse; beyond the
-//! interaction radius nothing acts. Edges play no part — this law reads the
-//! graph's kinds, not its topology, which is exactly what makes it a
-//! different picture.
-//!
-//! The matrix is the host's to author; [`ParticleLife::seeded`] draws a
-//! deterministic one for a receipt.
-
 use std::collections::HashMap;
 
 #[cfg(feature = "engine")]
@@ -35,28 +14,18 @@ use super::{Rng};
 #[cfg(feature = "engine")]
 use super::{node_positions};
 
-/// Particle life: kinds attract or repel by an asymmetric matrix.
 #[derive(Clone, Debug)]
 pub struct ParticleLife {
     kind_of: HashMap<NodeKey, u8>,
     kind_count: usize,
-    /// Row-major `kind_count × kind_count`: `matrix[a * k + b]` is how kind
-    /// `a` responds to kind `b`, in `[-1, 1]`.
     matrix: Vec<f32>,
-    /// Interaction radius: beyond it a pair does nothing.
     pub radius: f32,
-    /// Fraction of `radius` inside which every pair repels (the core).
     pub core: f32,
-    /// Force scale.
     pub strength: f32,
-    /// Weak centering, so the kinds sort on the canvas rather than fleeing
-    /// off it — the bounded box of the particle-life sims.
     pub gravity: f32,
 }
 
 impl ParticleLife {
-    /// A law over `kinds` (node → kind index) with an explicit matrix of
-    /// `kind_count²` entries in `[-1, 1]`.
     pub fn new(
         kinds: impl IntoIterator<Item = (NodeKey, u8)>,
         kind_count: usize,
@@ -76,8 +45,6 @@ impl ParticleLife {
         }
     }
 
-    /// The same, with a deterministic matrix drawn from `seed` — the same
-    /// picture every run.
     pub fn seeded(
         kinds: impl IntoIterator<Item = (NodeKey, u8)>,
         kind_count: usize,
@@ -89,9 +56,6 @@ impl ParticleLife {
         Self::new(kinds, kind_count, matrix)
     }
 
-    /// The same law with the matrix replaced by its symmetric part,
-    /// `(K + Kᵀ)/2`: every pair force then balances, so the law has an energy
-    /// and chasing gives way to settling (the brief's finding F-e).
     pub fn symmetrized(&self) -> Self {
         let k = self.kind_count;
         let mut law = self.clone();
@@ -103,21 +67,16 @@ impl ParticleLife {
         law
     }
 
-    /// Whether `K` equals its transpose, the one condition under which this
-    /// law is conservative.
     pub fn is_symmetric(&self) -> bool {
         let k = self.kind_count;
         (0..k).all(|a| (0..k).all(|b| self.matrix[a * k + b] == self.matrix[b * k + a]))
     }
 
-    /// The matrix entry for `a` responding to `b`.
     pub fn rule(&self, a: u8, b: u8) -> f32 {
         let (a, b) = (a as usize % self.kind_count, b as usize % self.kind_count);
         self.matrix[a * self.kind_count + b]
     }
 
-    /// The particle-life response curve over `d / radius`: a repulsive core,
-    /// then a tent of the matrix's sign and size peaking mid-range.
     fn response(&self, rule: f32, ratio: f32) -> f32 {
         if ratio < self.core {
             ratio / self.core - 1.0
@@ -148,7 +107,6 @@ impl Force for ParticleLife {
                 if dist < 1e-3 || dist >= self.radius {
                     continue;
                 }
-                // Asymmetric on purpose: i's response to j is i's rule.
                 let f = self.response(self.rule(kinds[i], kinds[j]), dist / self.radius);
                 forces[i] += delta / dist * (f * self.strength);
             }
@@ -163,8 +121,6 @@ impl Force for ParticleLife {
 }
 
 impl ParticleLife {
-    /// `∫ᵤ¹ f(t) dt` for the response `f` with rule `k`, in units of the
-    /// radius: the pair energy is `−s·R` times this.
     fn response_integral(&self, k: f64, u: f64) -> f64 {
         let c = f64::from(self.core);
         let w = 0.5 * (1.0 - c);
@@ -181,10 +137,7 @@ impl ParticleLife {
     }
 }
 
-/// The kind-matrix term is N exactly while the matrix is asymmetric; with a
-/// symmetric matrix it is a pair potential (E) and exposes its energy.
 impl Declared for ParticleLife {
-    /// The centring at the unit length; F5 names no reference for the tent.
     fn scale(&self, term: usize) -> Option<crate::scale::Scale> {
         (term == 1).then(|| crate::scale::Scale {
             reference: crate::scale::Reference::Offset,
@@ -268,8 +221,6 @@ mod tests {
     use crate::Simulation;
     use euclid::default::Point2D;
 
-    /// The law's claim: two kinds that like their own and shun the other end
-    /// with intra-kind distances below inter-kind, from an interleaved start.
     #[test]
     fn like_kinds_gather_and_unlike_kinds_part() {
         let keys: Vec<NodeKey> = (0..8).map(NodeKey::new).collect();
@@ -281,9 +232,7 @@ mod tests {
                 Point2D::new((i % 4) as f32 * 50.0, (i / 4) as f32 * 50.0),
             )
         }));
-        // Kinds alternate along the row, so each starts beside the other kind.
         let kinds = keys.iter().enumerate().map(|(i, &k)| (k, (i % 2) as u8));
-        // Same attracts (+0.6), other repels (-0.6), symmetric here for clarity.
         let law = ParticleLife::new(kinds, 2, vec![0.6, -0.6, -0.6, 0.6]);
         sim.set_forces(vec![Box::new(law)]);
         for _ in 0..600 {

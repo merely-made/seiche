@@ -1,27 +1,12 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The rays the traversal is measured on: Isometry's board frame, rebuilt
-//! bit for bit from its probe's camera, and a seeded spread of terrain boxes
-//! and rays in every direction, near the origin and far from it.
-
 use super::*;
 
-/// A ray as the shader receives it: an eye and a direction, both f32.
 pub(super) type Ray = ([f32; 3], [f32; 3]);
 
-/// The recommended 8 MiB host budget on a device at wgpu's default limits.
 const CARD: AtlasLimits = AtlasLimits {
     max_texture_dimension_3d: 2048,
     max_atlas_bytes: 8 << 20,
 };
 
-// Isometry's board camera, from the setup line of the `headroom_bands`
-// probe on its `lane-e-paging` branch (`bands.md`, 2026-09-26): a 2:1
-// dimetric slab whose rays begin on its front wall, about 1,380 units
-// behind the ground they reach.
 const ORIGIN: [f32; 3] = [297.708_25, 690.0, 277.613_95];
 const FORWARD: [f32; 3] = [-0.612_372_46, -0.5, -0.612_372_46];
 const RIGHT: [f32; 3] = [74.242_27, 0.0, -74.242_27];
@@ -30,9 +15,6 @@ const WALL: [f32; 3] = [-0.0, -51.167_118, -212.867_86];
 pub(super) const BOARD_FAR: f32 = 3_177.735_8;
 pub(super) const TEXTURE: [u32; 2] = [890, 752];
 
-/// Texel `(px, py)`'s ray, in f32 and in the order isometer's
-/// `TraceCamera::ray_at` and the tracer's `camera_ray` take it: the near
-/// plane point, then the slide along forward onto the front wall.
 pub(super) fn board_ray(px: u32, py: u32) -> Ray {
     let nx = 2.0 * (px as f32 + 0.5) / TEXTURE[0] as f32 - 1.0;
     let ny = 1.0 - 2.0 * (py as f32 + 0.5) / TEXTURE[1] as f32;
@@ -41,16 +23,12 @@ pub(super) fn board_ray(px: u32, py: u32) -> Ray {
     (eye, FORWARD)
 }
 
-/// The whole frame, row by row.
 pub(super) fn board_frame() -> Vec<(u32, u32)> {
     (0..TEXTURE[1])
         .flat_map(|py| (0..TEXTURE[0]).map(move |px| (px, py)))
         .collect()
 }
 
-/// Every row of the probe's two banded columns and their neighbours, and
-/// every fifth texel of every fifth row elsewhere: quick enough for the
-/// default test run, with the frame's worst rays all in it.
 pub(super) fn board_sample() -> Vec<(u32, u32)> {
     board_frame()
         .into_iter()
@@ -60,15 +38,10 @@ pub(super) fn board_sample() -> Vec<(u32, u32)> {
         .collect()
 }
 
-/// A material that tells every voxel from its neighbours, so a hit one
-/// voxel over reads as a different material, on the GPU too.
 pub(super) fn material_of([x, y, z]: [i32; 3]) -> u8 {
     (1 + x.rem_euclid(5) + 5 * z.rem_euclid(5) + 25 * y.rem_euclid(3)) as u8
 }
 
-/// The probe's pointer box, x and z from -640 to -128, over flat ground
-/// whose top layer is y = 1, as under both banded columns, with `headroom`
-/// spare brick layers above it.
 pub(super) fn board_map(headroom: u32) -> BrickMap {
     let keys: Vec<BrickKey> = (-80..-16)
         .flat_map(|x| (-80..-16).map(move |z| [x, 0, z]))
@@ -76,8 +49,6 @@ pub(super) fn board_map(headroom: u32) -> BrickMap {
     build(&keys, [64, 1 + headroom, 64], |[_, y, _]| y <= 1)
 }
 
-/// A capacity-fixed map over `extent` holding `keys`, whose bricks are
-/// solid wherever `solid` says, in [`material_of`]'s materials.
 fn build(keys: &[BrickKey], extent: [u32; 3], solid: impl Fn([i32; 3]) -> bool) -> BrickMap {
     let edge = BRICK_EDGE as i32;
     let bricks: BTreeMap<BrickKey, Vec<u8>> = keys
@@ -106,7 +77,6 @@ fn build(keys: &[BrickKey], extent: [u32; 3], solid: impl Fn([i32; 3]) -> bool) 
     map
 }
 
-/// splitmix64, so every run draws the same scenes.
 pub(super) struct Stream(pub(super) u64);
 
 impl Stream {
@@ -131,19 +101,12 @@ impl Stream {
     }
 }
 
-/// One seeded terrain box and the rays aimed into it.
 pub(super) struct Scene {
     pub(super) map: BrickMap,
     pub(super) far: f32,
     pub(super) rays: Vec<Ray>,
 }
 
-/// A box of up to 24 by 4 by 24 bricks whose origin lies up to `reach`
-/// bricks from the world's, over a ground of 3-voxel columns (some holes,
-/// some with a floating slab), and `count` rays into it: from eyes near,
-/// far and inside it, grazing its floor, nearly parallel to an axis, and
-/// in orthographic bundles whose x and z components are equal, as the
-/// board's are.
 pub(super) fn scene(seed: u64, reach: i32, count: usize) -> Scene {
     let mut stream = Stream(seed);
     let extent = [
@@ -159,8 +122,6 @@ pub(super) fn scene(seed: u64, reach: i32, count: usize) -> Scene {
     let edge = BRICK_EDGE as i32;
     let low = origin.map(|v| i32::from(v) * edge);
     let size = extent.map(|v| v as i32 * edge);
-    // Each 3-voxel column: its height above the box floor, three in ten
-    // holes, and one in ten carrying a two-voxel slab above a gap.
     let tiles = [(size[0] + 2) / 3, (size[2] + 2) / 3];
     let columns: Vec<(i32, i32)> = (0..tiles[0] * tiles[1])
         .map(|_| {
@@ -299,8 +260,6 @@ fn aim(eye: [f64; 3], target: [f64; 3]) -> ([f64; 3], [f64; 3]) {
     (eye, normal([0, 1, 2].map(|i| target[i] - eye[i])))
 }
 
-/// Four reaches, from boxes about the origin to boxes 30,000 bricks out,
-/// where an f32 coordinate keeps only six bits below the voxel.
 pub(super) fn stress_scenes(per_reach: u64, count: usize) -> Vec<Scene> {
     [0, 100, 3_000, 30_000]
         .into_iter()

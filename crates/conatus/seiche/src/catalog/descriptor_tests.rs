@@ -1,10 +1,3 @@
-//! The descriptor's builder against the in-process builders: forces built from
-//! a [`ForceSetDescriptor`] equal what `LawInputs::composed` builds, for every
-//! law, overlay and source, and for the compositions. "Equal" is the declared
-//! terms and the forces count, then the bodies' positions after a run, bit for
-//! bit (the engine is deterministic), since a force's data (masses, groups,
-//! kinds, distances) is not in its terms.
-
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -21,9 +14,6 @@ fn key(i: usize) -> NodeKey {
     NodeKey::new(i)
 }
 
-/// Two islands (a six-cycle with a spur, a path) and an isolated node, on
-/// three sites, with a cluster table and a meaning table that leaves one node
-/// unknown.
 fn inputs() -> LawInputs<'static> {
     let nodes: Vec<NodeKey> = (0..12).map(key).collect();
     let pairs = [
@@ -46,7 +36,6 @@ fn inputs() -> LawInputs<'static> {
         .collect();
     let clusters: Vec<(NodeKey, u32)> =
         nodes.iter().map(|&k| (k, (k.index() / 4) as u32)).collect();
-    // Node 11 is unknown to the snapshot.
     let meaning: Vec<(NodeKey, u32)> = nodes[..11]
         .iter()
         .map(|&k| (k, (k.index() % 4) as u32))
@@ -95,7 +84,6 @@ fn terms_of(forces: &[Box<dyn Force>]) -> Vec<Vec<crate::Term>> {
     forces.iter().map(|f| f.terms().to_vec()).collect()
 }
 
-/// The descriptor's forces against the in-process ones, terms and then a run.
 fn assert_equal(
     label: &str,
     law: PhysicsLaw,
@@ -129,8 +117,6 @@ fn sources() -> LawSources {
 #[test]
 fn every_law_builds_the_same_forces_from_its_descriptor() {
     for law in PhysicsLaw::ALL {
-        // Density settles in passes of a 64-cell grid; its terms and a few
-        // ticks decide it.
         let ticks = if law == PhysicsLaw::Density { 3 } else { 30 };
         assert_equal(law.id(), law, None, &[], sources(), ticks);
     }
@@ -230,7 +216,6 @@ fn every_source_builds_the_same_forces_from_its_descriptor() {
             );
         }
     }
-    // Stress reads the hop distances and Skeleton the spanning tree.
     assert_equal(
         "Stress",
         PhysicsLaw::Stress,
@@ -328,8 +313,6 @@ fn the_run_comparison_can_tell_forces_apart() {
     assert_ne!(at(PhysicsLaw::Springs), at(PhysicsLaw::Still));
 }
 
-/// The descriptor sent to an offloaded backend is built on the actor's thread
-/// and lands on the trajectory the inline backend builds, bit for bit.
 #[cfg(feature = "actor")]
 #[test]
 fn an_offloaded_backend_builds_a_descriptor_to_the_inline_trajectory() {

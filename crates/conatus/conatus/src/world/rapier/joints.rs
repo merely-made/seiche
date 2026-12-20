@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Impulse joints and the shape table on Rapier (S2, S3).
-
 use rapier3d::prelude::{GenericJointBuilder, JointAxesMask, JointAxis};
 
 use super::*;
@@ -70,8 +62,6 @@ impl RapierBodyBackend {
         self.shapes.len()
     }
 
-    /// The backend shape for a description, a table entry's `Arc` for
-    /// `Shared`.
     pub(in crate::world) fn resolve_shape(
         &self,
         shape: &ColliderShape,
@@ -89,8 +79,6 @@ impl RapierBodyBackend {
 
 #[cfg(test)]
 impl RapierBodyBackend {
-    /// The body's mass properties as Rapier holds them: (mass, local centre,
-    /// inertia tensor rows about it).
     pub(in crate::world) fn mass_of(&self, id: BodyId) -> (f32, [f32; 3], [[f32; 3]; 3]) {
         let body = &self.physics.bodies[self.bodies[&id].body];
         let props = body.mass_properties().local_mprops;
@@ -102,7 +90,6 @@ impl RapierBodyBackend {
         )
     }
 
-    /// Whether a collider's shape is the table entry's allocation.
     pub(in crate::world) fn shares_shape(&self, collider: ColliderId, shape: ShapeId) -> bool {
         let handle = self.bodies[&collider.body()].colliders[collider.part() as usize];
         let held = self.physics.colliders[handle].shared_shape();

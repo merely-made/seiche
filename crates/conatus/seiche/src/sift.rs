@@ -1,26 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The sieve: collision predicates as data (tactile tier plan T2).
-//!
-//! A node carries [`Kinds`], a 16-bit band whose meaning belongs to the
-//! host; a scene body declared as a sieve blocks the kinds it names and
-//! passes everything else. rapier's interaction groups compute the
-//! predicate, so a sieve costs nothing per frame: the physics engine's
-//! own broad phase is the query engine.
-//!
-//! The bit algebra: with And-mode groups, two colliders interact iff
-//! `A.memberships ∩ B.filter ≠ ∅` in both directions. Nodes carry their
-//! kinds in memberships and the whole kind band in filter; a sieve
-//! carries its blocked kinds in both. The pairwise test then reduces to
-//! `kinds ∩ blocks ≠ ∅`: a node meets a sieve exactly when the sieve
-//! blocks one of its kinds, a kindless node passes every sieve, and the
-//! tangibility lever is untouched because kinds ride in different bits
-//! than [`SCENE_GROUP`](crate::SCENE_GROUP).
-
 use std::collections::HashMap;
 
 use rapier2d::prelude::*;
@@ -28,9 +5,6 @@ use rapier2d::prelude::*;
 use crate::scene_spec::SceneBodyId;
 use crate::{NODE_GROUP, NodeKey, SCENE_GROUP, Simulation};
 
-/// A node's kinds, or a sieve's blocked set: sixteen bits of
-/// host-defined meaning. seiche never interprets them, the same way it
-/// never interprets a [`NodeKey`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Kinds(pub u16);
 
@@ -42,20 +16,16 @@ impl Kinds {
     }
 }
 
-/// The kind band sits above the two structural groups: bits 16..32 of
-/// rapier's group space.
 const KIND_SHIFT: u32 = 16;
 
 fn kind_bits(kinds: Kinds) -> Group {
     Group::from_bits_truncate((kinds.0 as u32) << KIND_SHIFT)
 }
 
-/// Every kind bit at once: the node-side filter admits any sieve.
 fn kind_band() -> Group {
     Group::from_bits_truncate(0xFFFF << KIND_SHIFT)
 }
 
-/// A node collider's groups, from its kinds and the tangibility lever.
 pub(crate) fn node_mask(kinds: Kinds, tangible: bool) -> InteractionGroups {
     let memberships = NODE_GROUP | kind_bits(kinds);
     let mut filter = NODE_GROUP | kind_band();
@@ -65,8 +35,6 @@ pub(crate) fn node_mask(kinds: Kinds, tangible: bool) -> InteractionGroups {
     InteractionGroups::new(memberships, filter, InteractionTestMode::And)
 }
 
-/// A sieve collider's groups: an ordinary scene body toward everything
-/// else, plus the blocked kinds toward nodes.
 pub(crate) fn sieve_mask(blocks: Kinds) -> InteractionGroups {
     let bits = kind_bits(blocks);
     InteractionGroups::new(
@@ -76,8 +44,6 @@ pub(crate) fn sieve_mask(blocks: Kinds) -> InteractionGroups {
     )
 }
 
-/// Per-simulation sift state: what each node is, what each sieve
-/// blocks. Remembered so re-syncs and tangibility remasks compose.
 #[derive(Default)]
 pub(crate) struct Sift {
     pub(crate) node_kinds: HashMap<NodeKey, Kinds>,
@@ -85,15 +51,8 @@ pub(crate) struct Sift {
 }
 
 impl Simulation {
-    /// Declare what kinds a node is. The meaning of each bit is the
-    /// host's; a mere's profile decides which data facts light which
-    /// bits. Takes effect immediately on the live collider and persists
-    /// across body re-syncs.
     pub fn set_node_kinds(&mut self, node: NodeKey, kinds: Kinds) {
         self.sift.node_kinds.insert(node, kinds);
-        // Re-mask preserving whatever the tangibility lever last set on
-        // this body (the per-node lever may override the scene-wide
-        // flag, and the live filter is the record of it).
         let tangible = self.node_is_tangible(node);
         self.remask_node(node, tangible);
     }
@@ -106,10 +65,6 @@ impl Simulation {
             .unwrap_or(Kinds::NONE)
     }
 
-    /// Declare a scene body as a sieve blocking the given kinds. A
-    /// blocked node collides with it; every other node passes through
-    /// as if it were not there. `Kinds::NONE` retires the sieve back to
-    /// an ordinary scene body.
     pub fn set_scene_sieve(&mut self, id: SceneBodyId, blocks: Kinds) {
         if blocks == Kinds::NONE {
             self.sift.sieves.remove(&id);
@@ -140,10 +95,6 @@ impl Simulation {
         self.sift.sieves.get(&id).copied().unwrap_or(Kinds::NONE)
     }
 
-    /// Whether this node's body currently collides with the scene, read
-    /// off the live collider filter (the record of what the tangibility
-    /// lever last set, per-node overrides included). Falls back to the
-    /// scene-wide flag for a node with no body yet.
     pub(crate) fn node_is_tangible(&self, node: NodeKey) -> bool {
         self.bodies_by_node
             .get(&node)
@@ -154,10 +105,6 @@ impl Simulation {
             .unwrap_or(self.nodes_tangible)
     }
 
-    /// Re-mask one node body's collider(s) from its stored kinds and the
-    /// given tangibility, and wake the body. The one place node groups are
-    /// computed, so the two axes cannot drift apart. (Physics scenes P2 +
-    /// tactile T2.)
     pub(crate) fn remask_node(&mut self, node: NodeKey, tangible: bool) {
         let kinds = self.node_kinds(node);
         let Some(&handle) = self.bodies_by_node.get(&node) else {
@@ -174,9 +121,6 @@ impl Simulation {
                 collider.set_collision_groups(groups);
             }
         }
-        // A sleeping body ignores a new filter until something wakes it, and
-        // rapier 0.36 sleeps a still body after half a second, so a remask
-        // wakes it and the change collides at once (F175).
         if let Some(body) = self.bodies.get_mut(handle) {
             body.wake_up(true);
         }
@@ -193,8 +137,6 @@ mod tests {
         let b = Kinds(0b10);
         let sieve = sieve_mask(Kinds(0b01));
 
-        // A blocked node meets the sieve in both directions; a passed
-        // node fails the sieve-side test. Tangibility plays no part.
         for tangible in [false, true] {
             let blocked = node_mask(a, tangible);
             let passed = node_mask(b, tangible);
@@ -205,9 +147,6 @@ mod tests {
 
     #[test]
     fn kinds_do_not_disturb_the_existing_axes() {
-        // Node-node exclusion holds regardless of kinds, and ordinary
-        // scene tangibility is exactly what it was: intangible nodes
-        // pass ordinary scene bodies, tangible ones do not.
         let plain = node_mask(Kinds::NONE, false);
         let kinded = node_mask(Kinds(0xFFFF), false);
         assert!(plain.test(kinded));
@@ -216,8 +155,6 @@ mod tests {
         assert!(!node_mask(Kinds(0b1), false).test(scene));
         assert!(node_mask(Kinds(0b1), true).test(scene));
 
-        // And a kindless node passes every sieve: blocked-ness is
-        // opt-in.
         assert!(!node_mask(Kinds::NONE, true).test(sieve_mask(Kinds(0xFFFF))));
     }
 }

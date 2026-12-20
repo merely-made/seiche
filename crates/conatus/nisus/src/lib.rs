@@ -1,18 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Generic revisioned voxel chunks, the site store and occupancy edits.
-//!
-//! This package owns value mechanics only: chunk coordinates, revision-gated
-//! edits, dirty regions, a sparse store of the bricks that differ from a
-//! product-derived baseline ([`SiteStore`]), and lowering material changes
-//! into occupancy changes.
-//! Products retain durable voxel identity and admission policy; spatial
-//! runtimes decide how accepted occupancy edits affect colliders.
-
 use std::{collections::BTreeMap, error::Error, fmt};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
@@ -20,21 +5,18 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 mod store;
 pub use store::{SiteStore, brick_address};
 
-/// One backend-neutral occupancy edit in collider-local cell coordinates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VoxelEdit {
     pub cell: [i32; 3],
     pub filled: bool,
 }
 
-/// A world cell split into a product-owned chunk coordinate and chunk-local cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VoxelAddress {
     pub chunk: [i64; 3],
     pub local: [u32; 3],
 }
 
-/// Split a world-space cell with Euclidean division, including negative cells.
 pub fn split_voxel_address(
     cell: [i64; 3],
     chunk_extent: [u32; 3],
@@ -50,7 +32,6 @@ pub fn split_voxel_address(
     Ok(VoxelAddress { chunk, local })
 }
 
-/// A chunk-local dirty box. `extent` is exclusive from `origin`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VoxelRegion {
     pub origin: [u32; 3],
@@ -82,14 +63,12 @@ impl VoxelRegion {
     }
 }
 
-/// One requested replacement in a chunk-local cell.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VoxelCellEdit<T> {
     pub cell: [u32; 3],
     pub value: T,
 }
 
-/// One effective replacement, including the prior value for derived consumers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VoxelCellChange<T> {
     pub cell: [u32; 3],
@@ -97,7 +76,6 @@ pub struct VoxelCellChange<T> {
     pub value: T,
 }
 
-/// The effective result of one accepted, revision-gated chunk patch.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VoxelPatch<T> {
     pub previous_revision: u64,
@@ -108,7 +86,6 @@ pub struct VoxelPatch<T> {
 }
 
 impl<T> VoxelPatch<T> {
-    /// Lower material changes into collision edits, omitting material-only changes.
     pub fn occupancy_edits(
         &self,
         occupied: impl Fn(&T) -> bool,
@@ -137,13 +114,6 @@ impl<T> VoxelPatch<T> {
     }
 }
 
-/// Dense, opaque chunk storage with record-friendly revisions and disposable dirt.
-///
-/// A product owns the chunk's durable identity and decides which values are occupied.
-/// Conatus supplies storage and patch mechanics only. Dirty regions are projection work
-/// and are deliberately omitted from serialization and equality.
-/// Serialized cells are ordered by Y, then Z, then X, with X contiguous, matching the
-/// incumbent Mesocosm brick order. This CPU record layout is not a resident GPU ABI.
 #[derive(Clone, Debug)]
 pub struct VoxelChunk<T> {
     extent: [u32; 3],
@@ -363,16 +333,6 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for VoxelChunk<T> {
     }
 }
 
-/// Why a chunk or site store refused.
-///
-/// The site store's: `LogBehind` (a consumer read at `since`, older than the
-/// log answers; `oldest` is the oldest last-read revision it answers),
-/// `LogAhead` (a read past the store's revision), `MissingBaseline` and
-/// `BaselineLength` (the baseline closure answered nothing or the wrong cell
-/// count), `AddressMismatch`, `DanglingAddress` and `UnheldContent` (a save
-/// whose content does not hash to its address, a deviation naming absent
-/// content, content no deviation names), `StoreCellTooLarge` (a store cell
-/// outside collider coordinates).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VoxelChunkError {
     EmptyExtent,

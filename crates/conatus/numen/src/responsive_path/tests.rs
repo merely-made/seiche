@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::{ScalarField, VectorField};
 
@@ -404,7 +398,6 @@ fn geometric_correspondence_ignores_labels_and_handles_reversed_direction() {
     )
     .unwrap();
 
-    // Identity labels change while the fixed geometry stays the same.
     let relabeled = [
         ResponsiveLink {
             start_endpoint_id: 909,
@@ -431,8 +424,6 @@ fn geometric_correspondence_ignores_labels_and_handles_reversed_direction() {
         assert_eq!(path.points, relabeled_path.points);
     }
 
-    // The second link is reversed at input, with the same distinct endpoint
-    // identities attached to their actual geometric positions.
     let forward = [
         links[0],
         ResponsiveLink {

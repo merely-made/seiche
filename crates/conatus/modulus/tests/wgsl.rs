@@ -1,11 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! `BRICK_DDA_WGSL` validates under wgpu's naga, and its `BrickTraceSpace`
-//! lays out as the Rust struct does (S4's pointer base, 64 bytes).
-
 use std::mem::{offset_of, size_of};
 
 use modulus::{BRICK_DDA_WGSL, BrickTraceSpace};

@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The currency rule's receipts: a law's currency from its terms, one test
-//! per currency pair, and the conversion a kinematic law makes, against the
-//! same force integrated as force.
-
 use euclid::default::Point2D;
 
 use super::*;
@@ -17,8 +7,6 @@ use crate::{
     Weighted, terms::CONTACTS,
 };
 
-/// A law that integrates on the GPU, for the resident pairs: no catalog law
-/// is resident yet.
 struct ResidentLaw;
 
 impl Force for ResidentLaw {
@@ -62,9 +50,6 @@ fn every_law_kind_reports_its_currency_from_its_terms() {
         Currency::Kinematic
     );
     assert_eq!(currency(vec![Box::new(ResidentLaw)]), Currency::Resident);
-    // Orbit's kick writes velocity once: an initial condition, so Orbit
-    // stays a force law. Declared every tick, the same term would make it
-    // kinematic, which is the control on `once`.
     let orbit = Gravity::new(Vec::new(), CounterDamping::Tangential);
     assert_eq!(currency(vec![Box::new(orbit)]), Currency::Force);
     let mut every_tick = Gravity::new(Vec::new(), CounterDamping::Tangential).terms();
@@ -74,8 +59,6 @@ fn every_law_kind_reports_its_currency_from_its_terms() {
     assert_eq!(law_currency(&every_tick), Currency::Kinematic);
 }
 
-/// One row per currency pair: the law's currency, the term's, and what the
-/// rule does.
 #[test]
 fn a_test_per_currency_pair() {
     let force_term = EdgeSpring::default().terms()[0];
@@ -128,14 +111,12 @@ fn a_test_per_currency_pair() {
             term.currency
         );
     }
-    // The integrator's terms and an initial condition never decide.
     for law in [Currency::Force, Currency::Kinematic, Currency::Resident] {
         assert_eq!(admit(law, &CONTACTS, false), Admission::Compose);
         let kick = Gravity::new(Vec::new(), CounterDamping::Off).terms()[2];
         assert!(kick.initial);
         assert_eq!(admit(law, &kick, false), Admission::Compose);
     }
-    // A whole force takes its most restrictive term.
     assert_eq!(
         admit_force(Currency::Resident, &resident_force),
         Admission::Compose
@@ -158,9 +139,6 @@ fn a_weighted_mix_takes_force_laws_only() {
     assert!(Weighted::new(Box::new(EdgeSpring::default()), 0.5).is_ok());
 }
 
-/// One body 170 from a centre pull, ticked at 60 Hz for 30 ticks: after each
-/// tick, its speed and the speed one step from rest gives at its distance,
-/// `F·dt / (m·(1 + c·dt))`, `c` the damping.
 fn speeds(law: Option<Box<dyn Force>>) -> Vec<(f32, f32)> {
     let key = NodeKey::new(0);
     let locus = GravityLocus::at((0.0, 0.0));
@@ -186,13 +164,8 @@ fn speeds(law: Option<Box<dyn Force>>) -> Vec<(f32, f32)> {
         .collect()
 }
 
-/// A kinematic law takes a force converted: after each tick the body moves
-/// at the speed one step from rest gives, so the speed never builds. Hold
-/// always did; Anneal, cooling and spent, now does too. The control: the
-/// same pull as a force law's term builds speed tick on tick.
 #[test]
 fn a_kinematic_law_takes_forces_converted_and_a_force_law_integrates_them() {
-    // A floor above its starting temperature: the schedule is spent at once.
     let mut spent = Anneal::seeded(1);
     spent.floor = f32::INFINITY;
     for (name, law) in [

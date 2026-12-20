@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Shared native/Wasm replay implementation. This deliberately records only
-//! the bounded state needed to localize deterministic replay divergence.
-
 use std::num::NonZeroUsize;
 
 use euclid::default::Point2D;
@@ -94,9 +85,6 @@ impl SpecCatalog for ReplayCatalog {
     }
 }
 
-/// Execute one input document. Empty input selects the checked-in canonical
-/// fixture; a perturbation runs a second pass and reports its first witness
-/// divergence from the canonical pass.
 pub fn run(input: &str) -> Result<String, String> {
     let source = if input.trim().is_empty() {
         include_str!("../binding_replay.json")

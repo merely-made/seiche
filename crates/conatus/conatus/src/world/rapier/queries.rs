@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The Rapier side of `BodyWorld`'s refresh, point, voxel and contact queries.
-
 use rapier3d::geometry::ContactManifold;
 use rapier3d::parry::bounding_volume::BoundingVolume;
 use rapier3d::parry::shape::{VoxelData, Voxels};
@@ -14,20 +6,8 @@ use super::{RapierBodyBackend, array, ivector, pose, vector};
 use crate::world::{BodyError, ShapeContact, VoxelBox};
 use crate::{BodyId, ColliderId, ColliderShape, SpatialFilter, Transform};
 
-/// Edge of the blocks `VoxelCellWalk` orders by. It must be a multiple of
-/// parry's 3D voxel chunk edge (8, private to parry), so each block lies in
-/// one chunk and parry yields its cells in x, y, z order; 8 is also T2's
-/// brick grain (ruling 331). The canonical-order tests catch a parry change.
 const BLOCK: i32 = 8;
 
-/// Added to twice the prediction to form the margin parry is asked for.
-/// Parry's voxel candidate search loosens each shape's box by half the
-/// margin over half-open cell ranges, so it finds only gaps below half the
-/// margin, and at margin 0 it drops exact touching, convex pairs included.
-/// Measured over all 25 shape pairs at gaps on either side of the
-/// prediction (2026-10-09, `b01` log): 28 of 350 cases missed at margin =
-/// prediction, 12 at twice it, none at twice plus 1/1024 or plus 1/64. The
-/// slack is 1/64 for headroom; points beyond the prediction are dropped.
 const CONTACT_SLACK: f32 = 1.0 / 64.0;
 
 fn contact_margin(prediction: f32) -> f32 {
@@ -35,11 +15,6 @@ fn contact_margin(prediction: f32) -> f32 {
 }
 
 impl RapierBodyBackend {
-    /// Sync one body's colliders into the query structures. Rapier's own
-    /// `detect_collisions` would do this but drops the island bookkeeping of
-    /// bodies inserted since the last step, which then never simulate
-    /// (measured 2026-10-09), so only the cached pose and the broad-phase
-    /// entry are written; the next step still sees every change it owes.
     pub(in crate::world) fn refresh_body(&mut self, id: BodyId) {
         let Some(entry) = self.bodies.get(&id) else {
             return;
@@ -135,8 +110,6 @@ impl RapierBodyBackend {
             let Some(collider) = self.collider_id(handle) else {
                 continue;
             };
-            // The world collider is shape 1, so points and normals are on
-            // its side whatever order parry runs the pair in internally.
             let collider_pose = *world_collider.position();
             let pos12 = collider_pose.inv_mul(&query_pose);
             let mut workspace = None;
@@ -152,8 +125,6 @@ impl RapierBodyBackend {
                 )
                 .map_err(|_| BodyError::InvalidQuery("the backend cannot test this shape pair"))?;
             for manifold in &manifolds {
-                // Composite shapes (voxel grids) give points in the touched
-                // sub-shape's frame.
                 let side = manifold
                     .subshape_pos1()
                     .map_or(collider_pose, |sub| collider_pose * *sub);
@@ -191,9 +162,6 @@ impl RapierBodyBackend {
     }
 }
 
-/// Walks a cell box by halving it along x, then y, then z down to single
-/// blocks, lower half first, skipping halves that hold no voxel. Blocks thus
-/// come in ascending (x, y, z) order without sorting or copying any cells.
 pub(in crate::world) struct VoxelCellWalk<'a> {
     voxels: &'a Voxels,
     pending: Vec<([i32; 3], [i32; 3])>,
@@ -231,8 +199,6 @@ impl Iterator for VoxelCellWalk<'_> {
     }
 }
 
-/// The first axis on which the box spans more than one block, and the block
-/// boundary splitting it in half; `None` for a box inside one block.
 fn block_split(min: [i32; 3], max: [i32; 3]) -> Option<(usize, i32)> {
     (0..3).find_map(|axis| {
         let first = min[axis].div_euclid(BLOCK);
@@ -258,8 +224,6 @@ mod tests {
 
     use super::contact_margin;
 
-    /// Points parry reports within `prediction` for a ball over a voxel top
-    /// face at `gap`, asking parry for `margin`.
     fn ball_over_voxels(gap: f32, margin: f32, prediction: f32) -> usize {
         let voxels = Voxels::new(Vector::splat(1.0), &[IVector::new(0, 0, 0)]);
         let ball = Ball::new(0.25);
@@ -275,10 +239,6 @@ mod tests {
             .count()
     }
 
-    /// The upstream quirk the margin compensates (upstream candidates
-    /// ledger, item 12). If this starts failing, parry changed: re-measure
-    /// `CONTACT_SLACK` and update the ledger.
-    /// Dyadic values, so the boundary is not left to f32 rounding.
     #[test]
     fn parry_still_needs_the_compensated_margin() {
         let (gap, prediction) = (0.0625, 0.125);

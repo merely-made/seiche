@@ -1,29 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! `CouplingForce` — the aether→seiche seam (field-system Phase 3b).
-//!
-//! A [`numen::Coupling`] is field-algebra truth: a node selector of
-//! targets, a field id, a [`CouplingResponse`](numen::CouplingResponse), and a
-//! strength. This adapter compiles one into a [`Force`] so the same rapier tick
-//! that runs the built-in [`NodeExclusion`](crate::NodeExclusion) /
-//! [`EdgeSpring`](crate::EdgeSpring) / [`Boundary`](crate::Boundary) forces also
-//! runs scriptable couplings. numen evaluates the field (closed forms +
-//! finite-difference gradients); seiche supplies bodies and integration.
-//!
-//! Build it from an already-resolved field + target set with
-//! [`CouplingForce::new`] (the host resolves a coupling's field and selector
-//! against its own graph — see mere-canvas's `build::coupling_force_from_graph`).
-//! The captured target set is a snapshot: rebuild the force when the graph's
-//! nodes or the selector's matches change.
-//!
-//! Equivalence: `Boundary` is exactly `AttractToMin` on the radial paraboloid
-//! `½(x² + y²)` (its gradient is `(x, y)`, so `-grad · strength = -pos · strength`).
-//! The built-ins stay as the fast native path; couplings are the general one.
-
 use crate::NodeKey;
 use numen::{
     CouplingResponse, FieldDefinition, FieldRegistry, ScalarField, VectorField, eval_scalar,
@@ -38,15 +12,10 @@ use crate::{
     Topology,
 };
 
-/// A [`numen::Coupling`] compiled to a [`Force`]: evaluate the field at each
-/// target node's position and apply the response.
 pub struct CouplingForce {
     pub(crate) binding: std::sync::Arc<crate::CouplingBinding>,
 }
 
-/// One response's proposed write. This is not an aggregate force or proof that
-/// a controller applied it. Execution consumes the same value after resolving
-/// the body; a read-only caller may evaluate its own supplied point instead.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CouplingEffect {
     AddForce([f32; 2]),
@@ -56,8 +25,6 @@ pub enum CouplingEffect {
     Inert(CouplingInertReason),
 }
 
-/// Why this response proposes no physical write under the current executor.
-/// These are observations of existing behavior, not new admission policies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CouplingInertReason {
     NotInResolvedTargets,
@@ -71,22 +38,13 @@ pub enum CouplingInertReason {
     InvalidSampleTime,
 }
 
-/// A report-only point evaluation. `sample_time` is the executor's configured
-/// field sampling time, including when an inert result did not sample a field.
-/// It is not wall time, a simulation tick or an event timestamp.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CouplingEvaluation {
     pub sample_time: f32,
     pub effect: CouplingEffect,
 }
 
-// Preserve the current field execution contract. A real clock remains an
-// owner-policy checkpoint; exposing this value must not silently advance it.
-
 impl CouplingForce {
-    /// From an already-resolved field definition and target set. Needs no
-    /// a graph; the field must be self-contained or carry its registry via
-    /// [`Self::with_registry`].
     pub fn new(
         response: CouplingResponse,
         strength: f32,
@@ -111,10 +69,6 @@ impl CouplingForce {
         }
     }
 
-    /// The force a [`CouplingDescriptor`] describes: every input of the
-    /// binding, as data. A `target_identities` list that does not match
-    /// `targets` in length is padded with `None` or cut to it, so one slot
-    /// belongs to every target. [`Self::describe`] is the inverse.
     pub fn from_descriptor(descriptor: &seiche_model::CouplingDescriptor) -> Self {
         let mut target_identities = descriptor.target_identities.clone();
         target_identities.resize(descriptor.targets.len(), None);
@@ -134,8 +88,6 @@ impl CouplingForce {
         }
     }
 
-    /// This force's inputs as data: what [`Self::from_descriptor`] builds it
-    /// from, and what crosses a message boundary in its place.
     pub fn describe(&self) -> seiche_model::CouplingDescriptor {
         let binding = &*self.binding;
         seiche_model::CouplingDescriptor {
@@ -151,7 +103,6 @@ impl CouplingForce {
         }
     }
 
-    /// Supply a registry so the field's `Sample` references resolve.
     pub fn with_registry(mut self, registry: FieldRegistry) -> Self {
         let binding = std::sync::Arc::make_mut(&mut self.binding);
         binding.animated = crate::field_clock::animated(&binding.field, &registry);
@@ -159,23 +110,16 @@ impl CouplingForce {
         self
     }
 
-    /// Capture the owner's Numen selector when available. Candidate snapshots
-    /// still drive execution; this distinguishes selector edits with equal matches.
     pub fn with_selector(mut self, selector: numen::NodeSelector) -> Self {
         std::sync::Arc::make_mut(&mut self.binding).selector = Some(selector);
         self
     }
 
-    /// World-space scope for each body reference point. Attached extents are
-    /// explicitly unsupported until their owner supplies resolved geometry.
     pub fn with_extent(mut self, extent: numen::FieldExtent) -> Self {
         std::sync::Arc::make_mut(&mut self.binding).extent = extent;
         self
     }
 
-    /// Capture owner IDs and optional stable identities for each target slot.
-    /// The callback runs once per slot, retaining duplicate occurrence mappings.
-    /// Seiche records these supplied identities without asserting their authority.
     pub fn with_provenance(
         mut self,
         source: crate::CouplingSource,
@@ -192,33 +136,14 @@ impl CouplingForce {
         self
     }
 
-    /// Immutable snapshot of the exact compiled inputs, including its registry.
     pub fn binding(&self) -> &crate::CouplingBinding {
         &self.binding
     }
 
-    // `from_coupling(coupling, &Graph)` — which resolved a coupling's field and
-    // selector against a mere `Graph` — left when seiche became a portable,
-    // kernel-free crate. Graph resolution is a host concern: the host reads its
-    // graph and calls [`Self::new`] / [`Self::with_registry`] with the resolved
-    // field + target set (mere-canvas's `build::coupling_force_from_graph`).
-
-    /// Number of nodes this force currently acts on.
     pub fn target_count(&self) -> usize {
         self.binding.targets.len()
     }
 
-    /// Evaluate one response at caller-supplied body inputs without mutating a
-    /// body, invoking an applet or advancing a controller. Candidates are the captured selector result; eligibility tests the body
-    /// reference point against the bound extent, including its boundary.
-    ///
-    /// This convenience probe explicitly samples at `0.0`; use `evaluate_at_time`
-    /// with a runtime clock when inspecting a running field. It describes one application;
-    /// it does not sum duplicate targets, other couplings, contacts or anchored
-    /// returns. Missing `Sample` references retain numen's existing zero fallback.
-    /// The caller owns body presence, provenance and input validity; this method
-    /// checks finite reference points for scope, but is not a complete input
-    /// validator and does not certify that the reported write ran.
     pub fn evaluate_at(
         &self,
         node: NodeKey,
@@ -229,8 +154,6 @@ impl CouplingForce {
         self.evaluate_at_time(node, position, is_dynamic, dt, 0.0)
     }
 
-    /// Read-only probe at a caller-supplied clock, with reference-point scope.
-    /// It does not advance the runtime or certify body presence/owner authority.
     pub fn evaluate_at_time(
         &self,
         node: NodeKey,
@@ -250,9 +173,6 @@ impl CouplingForce {
         }
     }
 
-    // Execution has already resolved each target, so it avoids a membership
-    // scan per body. Keeping the original snapshot point also preserves repeated
-    // targets: advection offsets accumulate; damping repeatedly scales velocity.
     pub(crate) fn evaluate_target(
         &self,
         [x, y]: [f32; 2],
@@ -311,7 +231,6 @@ impl CouplingForce {
                     return Inert(FieldTypeMismatch);
                 };
                 if eval_scalar(scalar, &self.binding.registry, x, y, sample_time) > 0.0 {
-                    // The existing response ignores coupling strength.
                     ScaleVelocity(*factor)
                 } else {
                     Inert(OutsidePositiveRegion)
@@ -439,10 +358,6 @@ impl Force for CouplingForce {
     }
 }
 
-/// Global autonomous gradients are E over the field potential. Time-dependent
-/// or extent-clipped gradients conservatively declare N: the timeless energy
-/// interface cannot prove their global potential. State-writing responses stay
-/// K. The open tail applies no physical term.
 #[cfg(feature = "engine")]
 impl Declared for CouplingForce {
     fn terms(&self) -> Vec<Term> {
@@ -477,7 +392,6 @@ impl Declared for CouplingForce {
         }
     }
 
-    /// `∓s·φ` for attract and repel, `−(s/2)·φ²` inside the wall.
     fn energy(&self, _term: usize, layout: &Layout<'_>) -> Option<f64> {
         let scalar = self.scalar()?;
         let s = f64::from(self.binding.strength);
@@ -505,11 +419,6 @@ impl Declared for CouplingForce {
     }
 }
 
-// The graph-resolution tests (`from_coupling_resolves_field_and_selector` /
-// `_resolves_sample_through_registry` / `_returns_none_for_unknown_field`) left
-// with `from_coupling`: that logic is now mere-canvas's
-// `build::coupling_force_from_graph`, and its tests live there. What stays here
-// is the kernel-free physics of a resolved [`CouplingForce`].
 #[cfg(all(test, feature = "engine"))]
 #[path = "coupling_effect_tests.rs"]
 mod effect_tests;

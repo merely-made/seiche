@@ -1,17 +1,7 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The block's validity and S5a's GPU form over seeded draws: `packed`
-//! carries what it is given, and `LIGHT_BLOCK_WGSL` validates under naga
-//! with the same layout.
-
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 
 use super::*;
 
-/// splitmix64 from a seed, so every run draws the same.
 struct Draws(u64);
 
 impl Draws {
@@ -219,8 +209,6 @@ fn packing_refuses_invalid_blocks_and_too_many_points() {
     assert!((packed[1][0] - half).abs() < 1e-6 && (packed[1][2] + half).abs() < 1e-6);
 }
 
-/// The block's WGSL at `points`, with a fragment stage that reads a uniform
-/// block through all three functions, so naga checks the uniform layout.
 fn module(points: usize) -> naga::Module {
     let source = format!(
         "const LIGHT_POINTS: u32 = {points}u;\n{LIGHT_BLOCK_WGSL}\n\

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::runtime::Link;
 use crate::{NodeExclusion, NodeKey, Simulation};
@@ -46,7 +40,6 @@ fn different_render_rates_integrate_the_same_elapsed_ticks() {
     let full = run_schedule(std::iter::repeat_n(TICK_DURATION, 60));
     let slow = run_schedule(std::iter::repeat_n(TICK_DURATION * 2, 30));
     let half = TICK_DURATION / 2;
-    // Alternate the two integer halves so rounding cannot lose 60 ns.
     let fast = run_schedule((0..60).flat_map(|_| [half, TICK_DURATION - half]));
     assert_eq!(full.0, 60);
     assert_eq!(full, slow);
@@ -254,7 +247,6 @@ fn actor_elapsed_calls_only_drain_and_send_no_commands() {
         assert_eq!(view.position_of(node), Some(position));
         physics.reset_elapsed();
     }
-    // FIFO marker acknowledges that every earlier command would be observed.
     if let Physics::Actor(p) = &mut physics {
         p.link.command(PhysicsCommand::Barrier(123));
     }

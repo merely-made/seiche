@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! `colliders_at_point`, `voxel_filled` and `voxel_cells` (rulings P1, O1 to
-//! O3 of 2026-10-09).
-
 use conatus::{
     BodyDesc, BodyError, BodyId, BodyWorld, ColliderDesc, ColliderId, ColliderShape, SpatialFilter,
     Transform, VoxelBox, VoxelEdit,
@@ -26,7 +17,6 @@ fn voxel_world(cell_size: [f32; 3], occupied: Vec<[i32; 3]>) -> (BodyWorld, Coll
     (world, ColliderId::new(body, 0))
 }
 
-/// A ragged ground crossing block boundaries, negative cells included.
 fn ground() -> Vec<[i32; 3]> {
     let mut cells = Vec::new();
     for x in -13..11i32 {
@@ -248,7 +238,6 @@ fn reversed_and_edit_built_grids_iterate_identically() {
                 .map(|&cell| VoxelEdit { cell, filled: true }),
         )
         .unwrap();
-    // A grid built with spare cells then carved back to the same set.
     let mut padded_cells = cells.clone();
     padded_cells.extend((-20..20).map(|x| [x, 30, 3]));
     let (mut carved, d) = voxel_world([1.0; 3], padded_cells);
@@ -348,8 +337,6 @@ fn an_empty_grid_iterates_nothing() {
 
 #[test]
 fn the_probe_cross_check_runs_through_conatus() {
-    // The parry-ground probe's exact pass: every source cell per cell, then
-    // the iteration finds no extra cell, then per-brick signatures.
     let cells = ground();
     let (world, collider) = voxel_world([1.0; 3], cells.clone());
     let source: std::collections::BTreeSet<_> = cells.iter().copied().collect();

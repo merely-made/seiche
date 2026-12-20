@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The `Simulation` half of the roles: holding node bodies on axes. The data
-//! (`Role`, `Axes`, `RoleTable`) lives in `seiche-model`.
-
 #[cfg(feature = "engine")]
 use rapier2d::prelude::*;
 
@@ -17,10 +8,6 @@ use crate::{NodeKey, Simulation};
 
 #[cfg(feature = "engine")]
 impl Simulation {
-    /// Hold node bodies on the given axes: a held axis cannot translate, so
-    /// the body keeps its coordinate there exactly while forces and contacts
-    /// move it on the others. [`Axes::NONE`] frees a body again. Applied to
-    /// the live bodies only: a host re-applies it after a sync spawns new ones.
     pub fn set_axis_locks(&mut self, locks: impl IntoIterator<Item = (NodeKey, Axes)>) {
         for (node, axes) in locks {
             let Some(&handle) = self.bodies_by_node.get(&node) else {
@@ -32,7 +19,6 @@ impl Simulation {
         }
     }
 
-    /// Which axes a node body has held.
     pub fn axis_locks(&self, node: NodeKey) -> Option<Axes> {
         let body = self.bodies.get(*self.bodies_by_node.get(&node)?)?;
         let locked = body.locked_axes();
@@ -50,9 +36,6 @@ mod tests {
     use euclid::default::Point2D;
     use std::collections::HashMap;
 
-    /// Two bodies on one x, overlapping: with x held on both, contacts and
-    /// repulsion separate them on y alone and x stays exact. The same pair
-    /// with nothing held moves on x too (the control).
     #[test]
     fn a_held_axis_stays_exact_while_the_free_axis_separates() {
         let run = |locks: Axes| {
@@ -81,8 +64,6 @@ mod tests {
         );
     }
 
-    /// A drag pins a body kinematically and its release frees it; the held
-    /// axis survives the round trip.
     #[test]
     fn a_held_axis_survives_a_pin_and_release() {
         let mut sim = Simulation::new();

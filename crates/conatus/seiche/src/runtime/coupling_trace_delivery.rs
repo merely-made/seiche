@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! One shared latest-result slot: queued layout updates cannot retain a trace
-//! history. A packet superseded before it is read yields no evidence.
 use crate::CouplingTrace;
 use std::sync::{Arc, Mutex};
 
@@ -14,9 +6,6 @@ type Slot = Arc<Mutex<Option<(u64, CouplingTrace)>>>;
 #[derive(Default)]
 pub(super) struct TraceMailbox(Slot);
 
-/// Opaque latest-result delivery accompanying an actor layout update. Its
-/// contents may be superseded before folding; this must be treated as missing
-/// evidence, not as an empty contribution or as another tick's trace.
 pub struct CouplingTraceDelivery {
     generation: u64,
     slot: Slot,
@@ -38,7 +27,6 @@ impl TraceMailbox {
 }
 
 impl CouplingTraceDelivery {
-    /// Read only this update's evidence, if it is still the latest publication.
     pub fn read(&self) -> Option<CouplingTrace> {
         self.slot
             .lock()

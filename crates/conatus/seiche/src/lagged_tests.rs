@@ -1,16 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The lagged seam's receipts, on evaluators whose timing the test controls:
-//! when an answer applies, when it is too stale, what a failure does, and
-//! that a refused device leaves exactly the CPU run.
-
 use super::*;
 
-/// Sequential node keys and their seed positions.
 #[derive(Default)]
 struct Nodes {
     list: Vec<(NodeKey, Point2D<f32>)>,
@@ -31,18 +20,12 @@ impl Nodes {
     }
 }
 
-/// The step clock the mocks read: the test advances it after every tick, so
-/// during tick k it reads k, the step the lane stamps on submissions.
 type Clock = std::sync::Arc<std::sync::atomic::AtomicU64>;
 
 fn now(clock: &Clock) -> u64 {
     clock.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// A lagged evaluator that computes the CPU law at submission and answers
-/// `delay` steps later (1 = on the next step), in submission order. `push` replaces the law with
-/// a +x shove the symmetric law can never produce, to prove forces landed.
-/// `refuse` fails every submission; `fail_answers` answers with an error.
 struct Mock {
     clock: Clock,
     delay: u64,
@@ -112,7 +95,6 @@ impl LaggedRepulsion for Mock {
     }
 }
 
-/// Fifty unlinked bodies under the Springs trio, seeded in a spiral.
 fn spiral(count: usize) -> Nodes {
     let mut nodes = Nodes::default();
     for i in 0..count {
@@ -147,8 +129,6 @@ fn an_answer_applies_from_the_step_after_its_positions() {
     sim.set_lagged_repulsion(Some(Box::new(Mock::after(&clock, 1))), 0, 1);
     run(&mut sim, &clock, 60);
     let stats = sim.repulsion_stats().unwrap();
-    // The first step has nothing to apply yet; every later one has the
-    // previous step's answer, exactly one step old.
     assert_eq!(stats.cpu_steps, 1, "{stats:?}");
     assert_eq!(stats.device_steps, 59, "{stats:?}");
     assert_eq!(stats.submissions, 60, "{stats:?}");
@@ -157,8 +137,6 @@ fn an_answer_applies_from_the_step_after_its_positions() {
 
 #[test]
 fn an_answer_older_than_the_limit_leaves_the_step_to_the_cpu() {
-    // Answers take three steps to arrive. With a limit of one step none is
-    // ever fresh enough; with a limit of three they all are.
     let nodes = spiral(50);
     let clock = Clock::default();
     let mut strict = trio(&nodes);
@@ -176,9 +154,6 @@ fn an_answer_older_than_the_limit_leaves_the_step_to_the_cpu() {
     patient.set_lagged_repulsion(Some(Box::new(Mock::after(&clock, 3))), 0, 3);
     run(&mut patient, &clock, 60);
     let stats = patient.repulsion_stats().unwrap();
-    // Three in flight: every step submits, every step from the third on
-    // holds an answer exactly three steps old, and only the first three
-    // steps wait on the CPU.
     assert_eq!(stats.cpu_steps, 3, "{stats:?}");
     assert_eq!(stats.device_steps, 57, "{stats:?}");
     assert_eq!(stats.submissions, 60, "{stats:?}");
@@ -186,10 +161,6 @@ fn an_answer_older_than_the_limit_leaves_the_step_to_the_cpu() {
 
 #[test]
 fn a_refused_device_leaves_the_cpu_run() {
-    // The forced adapter failure: every submission refused. No device force
-    // may apply, and the layout must be the CPU law's. Two CPU runs are not
-    // bit-identical (NodeExclusion sums in a HashMap's per-instance order),
-    // so the bar is the CPU-against-CPU spread measured here, with a floor.
     let nodes = spiral(50);
     let clock = Clock::default();
     let mut cpu = trio(&nodes);
@@ -248,8 +219,6 @@ fn an_answer_for_a_changed_body_set_is_discarded() {
     nodes.sync(&mut sim);
     run(&mut sim, &clock, 10);
     let stats = sim.repulsion_stats().unwrap();
-    // Step 11 holds an answer for the fifty bodies; with fifty-one it must
-    // not apply, so that step runs the CPU law.
     assert_eq!(stats.mismatched, 1, "{stats:?}");
     assert_eq!(stats.cpu_steps, 2, "{stats:?}");
     assert_eq!(stats.device_steps, 18, "{stats:?}");

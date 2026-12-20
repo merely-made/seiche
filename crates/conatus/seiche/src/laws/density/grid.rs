@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Density's CPU tier: the walled grid the nodes' field lives on.
-
 #[cfg(feature = "engine")]
 use rapier2d::prelude::*;
 #[cfg(not(feature = "engine"))]
@@ -13,17 +5,11 @@ use crate::vector::Vector;
 
 use super::{DensityDomain, DensityMedium};
 
-/// The CPU tier: a square grid of cell-centred densities with walls, splatted
-/// by cloud-in-cell weights and diffused by Jacobi sweeps of the implicit
-/// step `(I − α∇²) u' = u`.
 #[derive(Clone, Debug)]
 pub struct DensityGrid {
     resolution: usize,
-    /// Jacobi sweeps per unit of `α` (cells²) in an advance, at least four.
     pub sweeps_per_alpha: f32,
     domain: DensityDomain,
-    /// The field's total at the flow's start: the walls conserve it, and a
-    /// truncated Jacobi solve that drifts from it is rescaled back.
     total: f32,
     source: Vec<f32>,
     field: Vec<f32>,
@@ -31,7 +17,6 @@ pub struct DensityGrid {
 }
 
 impl DensityGrid {
-    /// A `resolution`² grid.
     pub fn new(resolution: usize) -> Self {
         let resolution = resolution.max(4);
         let cells = resolution * resolution;
@@ -53,17 +38,14 @@ impl DensityGrid {
         self.resolution
     }
 
-    /// The splatted density, row-major (`y * n + x`), mass per world area.
     pub fn source(&self) -> &[f32] {
         &self.source
     }
 
-    /// The field, row-major, mass per world area.
     pub fn field(&self) -> &[f32] {
         &self.field
     }
 
-    /// A position's continuous cell coordinate: cell `i`'s centre is `i`.
     fn cell_coord(&self, p: Vector) -> (f32, f32) {
         let h = self.cell();
         (
@@ -72,8 +54,6 @@ impl DensityGrid {
         )
     }
 
-    /// The four cloud-in-cell neighbours of a cell coordinate and their
-    /// weights, clamped at the walls.
     fn corners(&self, gx: f32, gy: f32) -> [(usize, f32); 4] {
         let last = (self.resolution - 1) as f32;
         let gx = gx.clamp(0.0, last);
@@ -91,7 +71,6 @@ impl DensityGrid {
         ]
     }
 
-    /// Splat `particles` over `domain` onto the source grid, mass per area.
     pub fn splat(&mut self, domain: DensityDomain, particles: &[(Vector, f32)]) {
         self.domain = domain;
         self.source.iter_mut().for_each(|c| *c = 0.0);
@@ -104,8 +83,6 @@ impl DensityGrid {
         }
     }
 
-    /// `iterations` Jacobi sweeps of `(I − α∇²) u = source` with mirror
-    /// (wall) edges, from the current field. `alpha` is in cells².
     pub fn diffuse(&mut self, alpha: f32, iterations: usize) {
         let n = self.resolution;
         for _ in 0..iterations {
@@ -137,16 +114,12 @@ impl DensityGrid {
         }
     }
 
-    /// The field at a cell, the wall's mirror outside.
     fn at(&self, x: i32, y: i32) -> f32 {
         let n = self.resolution as i32;
         let (cx, cy) = (x.clamp(0, n - 1), y.clamp(0, n - 1));
         self.field[(cy * n + cx) as usize]
     }
 
-    /// The field and its gradient (per world unit) at `p`: the central
-    /// difference at each cell centre, interpolated bilinearly with the same
-    /// weights the splat used, so a lone particle feels no flow of its own.
     pub fn sample(&self, p: Vector) -> (f32, Vector) {
         let (gx, gy) = self.cell_coord(p);
         let n = self.resolution;
@@ -181,7 +154,6 @@ impl DensityMedium for DensityGrid {
         self.total = self.source.iter().sum();
         self.field.copy_from_slice(&self.source);
         let alpha = (blur / self.cell()).powi(2);
-        // Converged once: the sweeps a fresh (not warm) solve needs.
         self.diffuse(alpha, self.sweeps(alpha).max((8.0 * alpha) as usize));
     }
 

@@ -1,20 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The simulation-speed dial: simulated seconds per wall second, 0.2x to 50x,
-//! at the one fixed [`TICK_DT`] (physics catalog plan, ruled 2026-10-03:
-//! "Ticks per frame, fixed dt"). A speed changes how many ticks a frame runs,
-//! never the step, so the trajectory is the same at every speed. Fast-forward
-//! runs more ticks a frame up to a compute budget and reports the speed it
-//! reached; slow motion steps less often and draws between the last two ticks.
-//!
-//! Owed time is integer: wall nanoseconds times the speed in thousandths, so
-//! 0.2x is exactly one tick every five frame-equivalents. Seiche reads no
-//! clock; a budget carries the host's.
-
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
@@ -33,11 +16,8 @@ use super::{InlinePhysics, LayoutView, TICK_DT, should_tick};
 #[cfg(feature = "engine")]
 use crate::Simulation;
 
-/// One tick in nanoseconds, the integer [`TICK_DURATION`].
 pub(super) const TICK_NS: u64 = 16_666_667;
-/// One tick of owed simulated time, in wall-nanosecond × speed-thousandth units.
 pub(super) const TICK_UNITS: u64 = TICK_NS * 1_000;
-/// Frames the effective-speed meter averages over.
 const METER_FRAMES: usize = 32;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,7 +26,6 @@ pub(super) enum Driver {
     Elapsed,
 }
 
-/// Effective speed: simulated over wall time across the last frames.
 #[derive(Default)]
 pub(super) struct Meter {
     frames: VecDeque<(u64, u32)>,
@@ -72,16 +51,12 @@ impl Meter {
     }
 }
 
-/// The inline backend's pacing state.
 pub(super) struct Pace {
     pub(super) speed: Speed,
-    /// Owed simulated time below one tick between calls, in [`TICK_UNITS`].
     pub(super) owed: u64,
     pub(super) driver: Option<Driver>,
     pub(super) budget: Option<StepBudget>,
-    /// The costliest recent tick: the budget's forecast for the next.
     forecast: Duration,
-    /// Positions before the last tick, kept below real time to draw between.
     pub(super) previous: Option<HashMap<NodeKey, Point2D<f32>>>,
     pub(super) meter: Meter,
     pub(super) ticks: u64,
@@ -105,7 +80,6 @@ impl Default for Pace {
 }
 
 impl Pace {
-    /// The actor's pace, carried over from the inline backend it replaces.
     pub(super) fn for_actor(
         speed: Speed,
         ticks: u64,
@@ -120,13 +94,11 @@ impl Pace {
         }
     }
 
-    /// Forget owed time and the tick drawn from (a seed, a halt, a resume).
     pub(super) fn forget(&mut self) {
         self.owed = 0;
         self.previous = None;
     }
 
-    /// Switching drivers drops the other driver's fraction.
     pub(super) fn drive(&mut self, driver: Driver) {
         if self.driver != Some(driver) {
             self.owed = 0;
@@ -134,9 +106,6 @@ impl Pace {
         }
     }
 
-    /// Owe `wall_ns` of wall time at the current speed.
-    /// The speed's thousandths as stepped: [`Speed::UNCAPPED`] without a
-    /// budget runs at [`Speed::MAX`].
     pub(super) fn milli(&self) -> u32 {
         if self.speed == Speed::UNCAPPED && self.budget.is_none() {
             Speed::MAX.milli()
@@ -156,7 +125,6 @@ impl Pace {
         (self.owed / TICK_UNITS).min(u64::from(u32::MAX)) as u32
     }
 
-    /// A step cap given for real time, scaled to this speed (rounded up).
     pub(super) fn scaled_cap(&self, cap: u32) -> u32 {
         let scaled = (u64::from(cap) * u64::from(self.milli())).div_ceil(1_000);
         scaled.min(u64::from(u32::MAX)) as u32
@@ -171,7 +139,6 @@ impl Pace {
     }
 }
 
-/// One call's stepping.
 #[derive(Default)]
 pub(super) struct Stepped {
     pub(super) steps: u32,
@@ -182,11 +149,6 @@ pub(super) struct Stepped {
 }
 
 #[cfg(feature = "engine")]
-/// Run up to `cap` of the ticks owed, under the budget above real time, and
-/// keep the positions before the last tick below it. The budget never stops
-/// a call short of `floor`, the ticks real time would run in it, so
-/// fast-forward is never slower than 1x. `forecast` decays an eighth a tick
-/// so one slow tick does not hold the budget down for good.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn step_owed(
     sim: &mut Simulation,
@@ -201,9 +163,6 @@ pub(super) fn step_owed(
     let mut out = Stepped::default();
     let budget = pace.budget.filter(|_| pace.speed > Speed::REAL_TIME);
     let start = clock.map(|now| now());
-    // Below real time the simulation leads by one tick from the start of a
-    // motion, so what is drawn between the last two ticks is the speed times
-    // wall time from the first frame, not a tick behind it.
     if pace.speed < Speed::REAL_TIME
         && pace.previous.is_none()
         && pace.owed < TICK_UNITS
@@ -215,7 +174,6 @@ pub(super) fn step_owed(
         && out.steps < cap
         && should_tick(sim, *ticks_remaining, dragging, halted)
     {
-        // Past the floor, a tick runs only if the gate admits it.
         let gated = budget.is_some() && out.steps >= floor.max(1);
         if let (Some(budget), Some(start)) = (budget, start)
             && gated
@@ -252,7 +210,6 @@ pub(super) fn step_owed(
 }
 
 #[cfg(feature = "engine")]
-/// Fold the simulation into `view`, drawn as [`draw`] says.
 pub(super) fn fold(p: &mut InlinePhysics, view: &mut LayoutView, settling: bool) {
     p.generation = p.generation.wrapping_add(1);
     let mut snapshot = p.sim.snapshot(p.generation);
@@ -260,9 +217,6 @@ pub(super) fn fold(p: &mut InlinePhysics, view: &mut LayoutView, settling: bool)
     view.apply_snapshot(&snapshot);
 }
 
-/// Below real time and while moving, draw each node between its position
-/// before the last tick and its position now, by the fraction of the next
-/// tick already owed. Draw only: the simulation is untouched.
 pub(super) fn draw(pace: &mut Pace, snapshot: &mut LayoutSnapshot, settling: bool) {
     if !settling || pace.speed >= Speed::REAL_TIME {
         pace.previous = None;
@@ -280,8 +234,6 @@ pub(super) fn draw(pace: &mut Pace, snapshot: &mut LayoutSnapshot, settling: boo
 }
 
 #[cfg(feature = "engine")]
-/// The actor's interval: owe one [`TICK_DURATION`], run what it pays for under
-/// the budget, and meter the `wall_ns` the last interval took.
 pub(super) fn actor_interval(
     sim: &mut Simulation,
     pace: &mut Pace,
@@ -313,9 +265,6 @@ pub(super) fn actor_interval(
     }
 }
 
-/// The actor's budget: the spec's `per_frame` and `margin`, or its whole
-/// interval with no margin, measured on `clock`, the clock of whoever runs the
-/// step (a thread reads `Instant`, a Worker `performance.now`).
 pub(super) fn actor_budget(
     spec: Option<seiche_model::StepBudgetSpec>,
     clock: fn() -> Duration,
@@ -330,9 +279,6 @@ pub(super) fn actor_budget(
     )
 }
 
-/// The clock of an actor thread: time since the first reading, on `Instant`
-/// (which panics on `wasm32-unknown-unknown`, where no thread runs and a Worker
-/// brings its own clock).
 #[cfg(feature = "actor")]
 pub(super) fn thread_clock() -> Duration {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -340,8 +286,6 @@ pub(super) fn thread_clock() -> Duration {
 }
 
 #[cfg(feature = "engine")]
-/// One deterministic frame-equivalent ([`TICK_DURATION`]) at the speed: the
-/// [`super::Physics::advance_frame`] driver.
 pub(super) fn advance_frame(p: &mut InlinePhysics, view: &mut LayoutView) -> bool {
     p.pace.drive(Driver::Frame);
     let moving = should_tick(&p.sim, p.ticks_remaining, p.dragging, p.halted);
@@ -366,7 +310,6 @@ pub(super) fn advance_frame(p: &mut InlinePhysics, view: &mut LayoutView) -> boo
 }
 
 #[cfg(feature = "engine")]
-/// Keep only the fraction while moving and record the frame; at rest, forget.
 pub(super) fn settle_meter(p: &mut InlinePhysics, wall_ns: u64, steps: u32, settling: bool) {
     if settling {
         p.pace.owed %= TICK_UNITS;
@@ -377,7 +320,6 @@ pub(super) fn settle_meter(p: &mut InlinePhysics, wall_ns: u64, steps: u32, sett
     }
 }
 
-/// Nanoseconds of `duration`, saturating.
 pub(super) fn nanos(duration: Duration) -> u64 {
     duration.as_nanos().min(u128::from(u64::MAX)) as u64
 }

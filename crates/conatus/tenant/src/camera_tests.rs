@@ -1,18 +1,9 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The plain camera arithmetic by hand, and against glam over seeded
-//! draws.
-
 use super::*;
 
 fn identity() -> [[f32; 4]; 4] {
     std::array::from_fn(|c| std::array::from_fn(|r| if c == r { 1.0 } else { 0.0 }))
 }
 
-/// A quarter turn about y and a translation, under a scaled projection.
 fn by_hand() -> Camera {
     let mut view = identity();
     view[0] = [0.0, 0.0, -1.0, 0.0];
@@ -36,7 +27,6 @@ fn clip_from_world_is_projection_times_view() {
     let camera = by_hand();
     assert!(camera.is_valid());
     let clip = camera.clip_from_world();
-    // Columns: P·v₀, P·v₁, P·v₂, P·v₃.
     assert_eq!(clip[0], [0.0, 0.0, 0.125, 0.0]);
     assert_eq!(clip[1], [0.0, 0.25, 0.0, 0.0]);
     assert_eq!(clip[2], [0.5, 0.0, 0.0, 0.0]);
@@ -65,7 +55,6 @@ mod against_glam {
 
     use super::*;
 
-    /// splitmix64 from a seed, so every run draws the same.
     struct Draws(u64);
 
     impl Draws {
@@ -90,8 +79,6 @@ mod against_glam {
             )
         }
 
-        /// A look-at view under an orthographic or perspective projection,
-        /// spoiled one way in four so validity is tested both ways.
         fn camera(&mut self) -> Camera {
             let eye = self.point(500.0);
             let mut target = self.point(500.0);
@@ -127,7 +114,6 @@ mod against_glam {
         }
     }
 
-    /// The glam form `is_valid` had before S5a.
     fn glam_is_valid(camera: &Camera) -> bool {
         let view = Mat4::from_cols_array_2d(&camera.view);
         let projection = Mat4::from_cols_array_2d(&camera.projection);

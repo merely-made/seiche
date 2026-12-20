@@ -1,19 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Density's grid against an analytic reference, and the law's claims: no
-//! self flow, mass rides the flow, a pinned body is never moved.
-
 use super::*;
 use crate::Simulation;
 use euclid::default::Point2D;
 
-/// The exact solution of `(I − α∇²) u = b` with a mirror edge, by the cosine
-/// transform the mirror Laplacian is diagonal in: the analytic reference the
-/// Jacobi sweeps must reach.
 fn spectral_reference(b: &[f32], n: usize, alpha: f64) -> Vec<f64> {
     let basis =
         |k: usize, i: usize| (std::f64::consts::PI * k as f64 * (i as f64 + 0.5) / n as f64).cos();
@@ -52,8 +40,6 @@ fn unit_domain(n: usize) -> DensityDomain {
     }
 }
 
-/// A known splat: one mass at a cell centre lands in that cell alone, one at
-/// a cell corner splits in quarters, and mass is conserved.
 #[test]
 fn the_splat_is_cloud_in_cell_and_conserves_mass() {
     let mut grid = DensityGrid::new(8);
@@ -68,9 +54,6 @@ fn the_splat_is_cloud_in_cell_and_conserves_mass() {
     assert!((total - 4.0).abs() < 1e-5);
 }
 
-/// The diffused field matches the analytic (spectral) solution of the
-/// implicit step on a known splat, to 1e-4 relative, and the walls conserve
-/// mass.
 #[test]
 fn jacobi_diffusion_matches_the_spectral_reference() {
     let n = 24;
@@ -107,7 +90,6 @@ fn jacobi_diffusion_matches_the_spectral_reference() {
     assert!((peak as f32) < src_peak * 0.5, "a blur, not a copy");
 }
 
-/// An evolving field conserves mass step after step and evens out.
 #[test]
 fn the_evolving_field_conserves_mass_and_evens() {
     let n = 32;
@@ -134,7 +116,6 @@ fn the_evolving_field_conserves_mass_and_evens() {
     assert!(late < 1.01, "even: {late} (from {early})");
 }
 
-/// A lone particle feels no flow of its own, wherever it sits in a cell.
 #[test]
 fn a_lone_particle_feels_no_self_flow() {
     let n = 32;
@@ -162,7 +143,6 @@ fn crowd(n: usize) -> Vec<(NodeKey, Point2D<f32>)> {
         .collect()
 }
 
-/// Shares a law with the simulation so the test can read its flow state.
 struct Shared(std::sync::Arc<Density>);
 
 impl Declared for Shared {
@@ -185,9 +165,6 @@ impl Force for Shared {
     }
 }
 
-/// The law's claim at small scale: a crowd spreads out and the heavy node
-/// ends with the most room (its nearest neighbour farthest away), the CFL
-/// bound held on every tick and the flow spent.
 #[test]
 fn a_crowd_spreads_and_the_heavy_node_gets_room() {
     let nodes = crowd(24);
@@ -232,9 +209,6 @@ fn a_crowd_spreads_and_the_heavy_node_gets_room() {
     assert!(flow.last_speed < 2.0, "the flow is spent: {flow:?}");
 }
 
-/// A pinned (kinematic) body stays at its target while the rest flow.
-/// Positive control: without the dynamic-body skip this fails, since the
-/// advection writes the pinned body's translation.
 #[test]
 fn a_pinned_body_is_never_moved() {
     let nodes = crowd(16);
@@ -263,9 +237,6 @@ fn a_pinned_body_is_never_moved() {
     );
 }
 
-/// The stop: under a shift test the passes end and the law stops asking for
-/// ticks; the pass cap ends them when the test never would; and a drag after
-/// the stop re-arms them, which end again once the node is let go.
 #[test]
 fn passes_stop_on_the_test_or_the_cap_and_a_drag_rearms_them() {
     let nodes = crowd(16);
@@ -281,7 +252,6 @@ fn passes_stop_on_the_test_or_the_cap_and_a_drag_rearms_them() {
         (sim, law)
     };
     let masses = || nodes.iter().map(|(k, _)| (*k, 1.0)).collect::<Vec<_>>();
-    // The test stops the passes well before the cap.
     let mut converging = Density::new(masses(), 64);
     converging.stop = DensityStop::Shift(0.05);
     converging.patience = 2;
@@ -294,7 +264,6 @@ fn passes_stop_on_the_test_or_the_cap_and_a_drag_rearms_them() {
     let stopped = history.len();
     assert!(stopped < 30, "stopped after {stopped} passes");
     assert!(history.iter().rev().take(2).all(|p| p.shift < 0.05));
-    // A drag re-arms the passes, and they stop again after the release.
     sim.pin(NodeKey::new(5), Point2D::new(40.0, 40.0));
     sim.tick(1.0 / 60.0);
     assert!(law.wants_tick(), "a held node re-arms the flow");
@@ -308,7 +277,6 @@ fn passes_stop_on_the_test_or_the_cap_and_a_drag_rearms_them() {
     }
     assert!(law.flow_state().unwrap().converged, "stopped again");
     assert!(law.pass_history().len() > stopped, "the drag ran passes");
-    // The cap is the fallback: a test that never passes stops at it.
     let mut capped = Density::new(masses(), 64);
     capped.stop = DensityStop::Shift(0.0);
     capped.max_passes = 3;
@@ -321,11 +289,6 @@ fn passes_stop_on_the_test_or_the_cap_and_a_drag_rearms_them() {
     );
 }
 
-/// Why Density's conversion is off until it takes a force (dynamics grammar
-/// plan, G3): converting changes Density alone on a crowded start. Each
-/// tick the moving bodies start at rest, so the contacts that push the
-/// crowd's overlapping bodies apart no longer carry over, and the crowd
-/// spreads less in the same 360 ticks. Both medians are printed.
 #[test]
 fn converting_changes_density_alone_on_a_crowded_start() {
     let median = |converts: bool| {

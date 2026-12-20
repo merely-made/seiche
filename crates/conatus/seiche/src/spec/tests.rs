@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The dynamics spec's receipts (G4a): every raw kind against its force,
-//! derive's refusals each with its positive control, and (with `serde`) the
-//! wire's version, strictness and round trips.
-
 use super::raw::*;
 use super::*;
 use crate::{
@@ -16,7 +6,6 @@ use crate::{
     LinLogForce, MagneticSpring, NodeExclusion, ParticleLife, StressSpring,
 };
 
-/// A small catalog: two laws and two overlays, enough for derive's paths.
 struct Catalog;
 
 impl SpecCatalog for Catalog {
@@ -92,8 +81,6 @@ fn derive(root: Node) -> Result<Derived, SpecError> {
     DynamicsSpec::new(root).derive(&Catalog)
 }
 
-/// Every raw kind with its required fields filled, beside the force the
-/// constructor builds with the same values: the declared rows must match.
 fn filled() -> Vec<(RawTerm, Box<dyn Force>)> {
     let ch = || Some("test.channel".to_string());
     vec![
@@ -251,7 +238,6 @@ fn omitted_parameters_take_the_constructors_defaults() {
     assert_eq!(KuramotoParams::default().default_radius, 200.0);
     assert_eq!(AnnealParams::default().cooling, f64::from(0.995f32));
     assert_eq!(GravityLocusParams::default().target, None);
-    // A parameter the spec gives is the force's parameter.
     let p = NodeExclusionParams {
         cutoff: 144.0,
         ..Default::default()
@@ -346,8 +332,6 @@ fn a_term_override_reads_absolute_with_a_reference_and_a_multiplier_without() {
         rung: None,
         overlays: Vec::new(),
     };
-    // At the root a per-term weight has no runner yet; inside a schedule
-    // likewise. Its reading is derived all the same.
     let err = derive(node.clone()).unwrap_err();
     assert_eq!(
         err,
@@ -387,8 +371,6 @@ fn a_term_override_reads_absolute_with_a_reference_and_a_multiplier_without() {
     assert_eq!(alignment.reading, WeightReading::Multiplier);
 }
 
-/// A chain `depth` nodes deep: nested schedules, the deepest wire per level,
-/// ending in a law.
 pub(crate) fn chain(depth: usize) -> Node {
     let mut node = Node::preset("springs");
     for _ in 1..depth {
@@ -400,7 +382,6 @@ pub(crate) fn chain(depth: usize) -> Node {
 #[test]
 fn depth_32_is_taken_and_33_refused() {
     assert_eq!(chain(32).depth(), 32);
-    // Nested schedules are unrunnable, so the cap is read before them.
     assert!(matches!(
         DynamicsSpec::new(chain(32)).derive(&Catalog),
         Err(SpecError::Unrunnable {
@@ -412,7 +393,6 @@ fn depth_32_is_taken_and_33_refused() {
         DynamicsSpec::new(chain(33)).derive(&Catalog),
         Err(SpecError::Depth { depth: 33, max: 32 })
     );
-    // A runnable shape at the cap: overlays count as children.
     let mut deep = Node::preset("centre");
     for _ in 1..31 {
         deep = with_overlays(Node::preset("centre"), vec![deep]);
