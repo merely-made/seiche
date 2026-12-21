@@ -44,21 +44,6 @@ pub struct DirtyRegion {
     pub extent: [u32; 3],
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct PlanePatch<'a, T> {
-    pub element_offset: usize,
-    pub values: &'a [T],
-}
-
-impl<'a, T> PlanePatch<'a, T> {
-    pub const fn new(element_offset: usize, values: &'a [T]) -> Self {
-        Self {
-            element_offset,
-            values,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlaneClass {
     Exact,
@@ -342,9 +327,9 @@ impl fmt::Debug for ResidentClient {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct ResidentPlane {
-    handle: Handle,
+    pages: pages::PageTable,
     layout: PlaneLayout,
     class: PlaneClass,
 }
@@ -394,9 +379,18 @@ pub enum ResidentChunkError {
     WrongIdentity,
     WrongQueue,
     EmptyBundle,
-    EmptyPatchBatch {
+    PageSize {
+        bytes: usize,
+    },
+    NonContiguous {
         plane: PlaneId,
     },
+    InvalidCopy,
+    PublicationBudget {
+        required: u64,
+        available: u64,
+    },
+    PublicationOverflow,
     OverlappingPatches {
         plane: PlaneId,
         first_index: usize,
@@ -427,7 +421,11 @@ pub enum ResidentChunkError {
 
 #[path = "chunk/bundle.rs"]
 mod bundle;
-pub use bundle::{PlaneWrite, Publication};
+pub use bundle::{PlaneBundle, PlaneWrite, Publication};
+
+#[path = "chunk/pages.rs"]
+mod pages;
+pub use pages::PagedView;
 
 #[path = "chunk/publication.rs"]
 mod publication;

@@ -49,6 +49,34 @@ impl<I> ResidentChunk<I> {
         shape: [usize; 3],
         values: &[T],
     ) -> Result<(), ResidentChunkError> {
+        let bytes = PlaneLayout::contiguous::<T>(shape)?.byte_len();
+        self.store_plane(id, class, shape, values, bytes)
+    }
+
+    pub fn insert_paged_plane<T: ResidentElement>(
+        &mut self,
+        id: PlaneId,
+        class: PlaneClass,
+        shape: [usize; 3],
+        values: &[T],
+        page_bytes: usize,
+    ) -> Result<(), ResidentChunkError> {
+        for bytes in [page_bytes, PlaneLayout::contiguous::<T>(shape)?.byte_len()] {
+            if bytes == 0 || !bytes.is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT as usize) {
+                return Err(ResidentChunkError::PageSize { bytes });
+            }
+        }
+        self.store_plane(id, class, shape, values, page_bytes)
+    }
+
+    fn store_plane<T: ResidentElement>(
+        &mut self,
+        id: PlaneId,
+        class: PlaneClass,
+        shape: [usize; 3],
+        values: &[T],
+        page_bytes: usize,
+    ) -> Result<(), ResidentChunkError> {
         if self.planes.contains_key(&id) {
             return Err(ResidentChunkError::DuplicatePlane(id));
         }
@@ -62,13 +90,15 @@ impl<I> ResidentChunk<I> {
             });
         }
 
-        let handle = self
-            .compute()
-            .create_from_slice(bytemuck::cast_slice(values));
+        let handles = bytemuck::cast_slice(values)
+            .chunks(page_bytes)
+            .map(|bytes| self.compute().create_from_slice(bytes))
+            .collect::<Vec<_>>();
+        let pages = pages::PageTable::new(self, handles, layout.byte_len(), page_bytes)?;
         self.planes.insert(
             id,
             ResidentPlane {
-                handle,
+                pages,
                 layout,
                 class,
             },
@@ -76,69 +106,15 @@ impl<I> ResidentChunk<I> {
         Ok(())
     }
 
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the queue, plane, two stamps, byte range, and dirty publication are distinct validation inputs"
-    )]
-    pub fn commit_plane_patch<T: ResidentElement>(
-        &mut self,
-        queue: &wgpu::Queue,
-        id: &PlaneId,
-        expected_stamp: ChunkStamp,
-        element_offset: usize,
-        values: &[T],
-        committed_stamp: ChunkStamp,
-        dirty_regions: Vec<DirtyRegion>,
-    ) -> Result<(), ResidentChunkError> {
-        self.commit_plane_patches(
-            queue,
-            id,
-            expected_stamp,
-            &[PlanePatch::new(element_offset, values)],
-            committed_stamp,
-            dirty_regions,
-        )
-    }
-
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the queue, plane, two stamps, sparse ranges, and dirty publication are distinct validation inputs"
-    )]
-    pub fn commit_plane_patches<T: ResidentElement>(
-        &mut self,
-        queue: &wgpu::Queue,
-        id: &PlaneId,
-        expected_stamp: ChunkStamp,
-        patches: &[PlanePatch<'_, T>],
-        committed_stamp: ChunkStamp,
-        dirty_regions: Vec<DirtyRegion>,
-    ) -> Result<(), ResidentChunkError> {
-        if patches.is_empty() {
-            return Err(ResidentChunkError::EmptyPatchBatch { plane: id.clone() });
-        }
-        let writes = patches
-            .iter()
-            .map(|p| PlaneWrite::new(id, p.element_offset, p.values))
-            .collect::<Vec<_>>();
-        self.publish(
-            queue,
-            expected_stamp,
-            &writes,
-            committed_stamp,
-            dirty_regions,
-        )
-        .map(|_| ())
-    }
-
     pub fn raw_kernel_view(&self, id: &PlaneId) -> Result<RawKernelView, ResidentChunkError> {
         let plane = self.plane(id)?;
-        let allocation = self.allocation(&plane.handle)?;
+        let page = plane.pages.only(id)?;
         Ok(RawKernelView {
-            allocation,
+            allocation: page.allocation.clone(),
             layout: plane.layout,
             class: plane.class,
             stamp: self.stamp,
-            _lease: plane.handle.clone(),
+            _lease: page.handle.clone(),
         })
     }
 
@@ -151,12 +127,13 @@ impl<I> ResidentChunk<I> {
                 actual: plane.layout.element_type,
             });
         }
-        let allocation = self.allocation(&plane.handle)?;
+        let page = plane.pages.only(id)?;
+        let allocation = page.allocation.clone();
         let primitive = CubeTensor::new_contiguous(
             self.compute().clone(),
             self.client.device.clone().into(),
             Shape::new(plane.layout.shape),
-            plane.handle.clone(),
+            page.handle.clone(),
             DType::F32,
         );
         let tensor = Tensor::from_primitive::<Wgpu>(primitive);

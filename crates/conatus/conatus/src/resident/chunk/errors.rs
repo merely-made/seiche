@@ -48,11 +48,28 @@ impl fmt::Display for ResidentChunkError {
                 "resident dirty region {region:?} does not fit chunk extent {chunk_extent:?}"
             ),
             Self::WrongIdentity => formatter.write_str("plane bundle is for another chunk"),
-            Self::WrongQueue => formatter.write_str("plane publication needs its registered queue and device"),
-            Self::EmptyBundle => formatter.write_str("plane bundle is empty"),
-            Self::EmptyPatchBatch { plane } => {
-                write!(formatter, "resident patch batch for plane {plane} is empty")
+            Self::WrongQueue => {
+                formatter.write_str("plane publication needs its registered queue and device")
             },
+            Self::EmptyBundle => formatter.write_str("plane bundle is empty"),
+            Self::PageSize { bytes } => write!(
+                formatter,
+                "page and plane sizes must be positive and copy-aligned, got {bytes} bytes"
+            ),
+            Self::NonContiguous { plane } => {
+                write!(formatter, "plane {plane} has multiple bindings")
+            },
+            Self::InvalidCopy => {
+                formatter.write_str("unaligned, aliased or out-of-range page copy")
+            },
+            Self::PublicationBudget {
+                required,
+                available,
+            } => write!(
+                formatter,
+                "publication requires {required} extra bytes, {available} available"
+            ),
+            Self::PublicationOverflow => formatter.write_str("resident publication size overflow"),
             Self::OverlappingPatches {
                 plane,
                 first_index,

@@ -1,6 +1,6 @@
 # Local spatial work for a large editable world
 
-**Status:** 2026-12-20, in progress. This is the Seiche side of the games work.
+**Status:** 2026-12-21, in progress. This is the Seiche side of the games work.
 The [Conatus engine plan](2026-10-28_conatus_engine_plan.md) sets authority
 and adoption rules. [Hunk seams](2026-12-08_hunk_seams_plan.md) S1–S5 are
 built foundations, not the end state.
@@ -188,6 +188,19 @@ Expose the new generation through one publication after the appropriate
 queue dependency. Reclaim previous bytes only after outstanding readers
 retire. A stamp check alone cannot undo a GPU write.
 
+Treat a single contiguous tensor as one page. Spatial planes can have
+many independently leased pages. One publisher serves both. An immutable
+view must be cheap to take; a publication must not copy the directory of
+every resident page. Include temporary upload and scratch buffers in the
+space needed beyond the current residents and older readers. The host
+decides what grant is still available after its protected views.
+
+**Done when:** a small edit with a retained reader pays only for touched
+pages, one reusable scratch region and changed bytes as the atlas grows.
+Check cross-page ranges, a short last page, an insufficient grant, an
+invalid final plane and previous pictures after publication. The tracer
+must read disjoint pages without assembling a second contiguous atlas.
+
 Between passes keep material, quantity, heat and work buffers resident.
 Compact dirty addresses, transfers across faces, credited amounts, events
 and the exact differences the authority needs. Match both ends of a transfer
@@ -245,6 +258,25 @@ quality, working bytes and native frame and query cost at equal content.
 A packed result must justify itself after address decoding and publication.
 
 ## Findings
+
+- 2026-12-21. The publisher originally replaced and staged a complete
+  plane even for a single word. [PlaneBundle](../../../crates/conatus/conatus/src/resident/chunk/bundle.rs)
+  now groups writes by touched page, including ranges crossing a boundary,
+  and rejects an inadequate grant before allocating replacement storage.
+  Its extra bytes cover the upload buffers, replacements and largest scratch
+  page. They exclude already-held readers, allocator reserve, driver overhead,
+  command memory and the consuming texture. Grant only what remains after
+  those costs. An unfunded edit leaves the current view usable.
+- 2026-12-21. Use [insert_plane](../../../crates/conatus/conatus/src/resident/chunk/publication.rs)
+  for a binding that must be contiguous. Use `insert_paged_plane` with
+  copy-aligned byte counts for a spatial plane. A
+  [PagedView](../../../crates/conatus/conatus/src/resident/chunk/pages.rs)
+  holds an immutable root. A read can span several device slices; a writer
+  replaces only changed paths. Keep the view alive through queue submission.
+  A multi-page view deliberately cannot become a single raw or Burn binding.
+  All edits use `commit_bundle` with an identity, stamps, typed writes,
+  dirty regions and `max_extra_bytes`. Current and retired memory still
+  count even when reuse is expected.
 
 The first five entries describe the pre-replacement callers and engines.
 
@@ -311,3 +343,8 @@ The first five entries describe the pre-replacement callers and engines.
   cover these engines. Product adoption, complete-world trajectory
   comparisons, compact front admission with exact boundary accounts,
   device loss and native frame costs remain open.
+- 2026-12-21. Added leased page views and bounded publication at the
+  allocation owner. The [device comparison](../../archive_docs/receipts/2026-12-20_local_spatial_work_plan_receipts.md)
+  found small pages expensive to initialize. Content-specific page
+  selection belongs to the consumer. These measurements do not qualify
+  a whole-scene budget or device loss.

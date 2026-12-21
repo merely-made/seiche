@@ -1,9 +1,12 @@
 #![cfg(feature = "resident")]
 
 use conatus::resident::{
-    ChunkBounds, ChunkStamp, DirtyRegion, PlaneClass, PlaneElementType, PlaneId, PlanePatch,
+    ChunkBounds, ChunkStamp, DirtyRegion, PlaneBundle, PlaneClass, PlaneElementType, PlaneId,
     PlaneWrite, RawKernelView, ReadEpoch, ResidentChunk, ResidentChunkError, ResidentClient,
 };
+
+#[path = "resident_chunk/paged.rs"]
+mod paged;
 
 #[path = "resident_chunk/page_trace.rs"]
 mod page_trace;
@@ -42,16 +45,27 @@ fn setup() -> Option<burn::backend::wgpu::WgpuSetup> {
 
 fn readback(device: &wgpu::Device, queue: &wgpu::Queue, view: &RawKernelView) -> Vec<u8> {
     let lease = view.lease();
+    copy_back(device, queue, lease.byte_len(), |encoder, staging| {
+        encoder.copy_buffer_to_buffer(lease.buffer, lease.offset, staging, 0, lease.byte_len());
+    })
+}
+
+fn copy_back(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    size: u64,
+    copy: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::Buffer),
+) -> Vec<u8> {
     let staging = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("conatus resident patch readback"),
-        size: lease.byte_len(),
+        size,
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("conatus resident patch readback"),
     });
-    encoder.copy_buffer_to_buffer(lease.buffer, lease.offset, &staging, 0, lease.byte_len());
+    copy(&mut encoder, &staging);
     let submission = queue.submit([encoder.finish()]);
     staging.slice(..).map_async(wgpu::MapMode::Read, |_| ());
     device
@@ -247,14 +261,16 @@ fn committed_patch_protects_outstanding_readers_and_restamps_new_views() {
     }];
 
     let unaligned = chunk
-        .commit_plane_patch(
+        .commit_bundle(
             &queue,
-            &id,
-            expected,
-            1,
-            &[0u8; 4],
-            committed,
-            dirty.clone(),
+            PlaneBundle {
+                identity: &"retained",
+                expected,
+                committed,
+                dirty: dirty.clone(),
+                writes: &[PlaneWrite::new(&id, 1, &[0u8; 4])],
+                max_extra_bytes: 20,
+            },
         )
         .unwrap_err();
     assert_eq!(
@@ -269,14 +285,16 @@ fn committed_patch_protects_outstanding_readers_and_restamps_new_views() {
     assert_eq!(chunk.stamp(), expected);
 
     chunk
-        .commit_plane_patch(
+        .commit_bundle(
             &queue,
-            &id,
-            expected,
-            4,
-            &[11u8, 12, 13, 14],
-            committed,
-            dirty.clone(),
+            PlaneBundle {
+                identity: &"retained",
+                expected,
+                committed,
+                dirty: dirty.clone(),
+                writes: &[PlaneWrite::new(&id, 4, &[11u8, 12, 13, 14])],
+                max_extra_bytes: 20,
+            },
         )
         .unwrap();
     let after = chunk.raw_kernel_view(&id).unwrap();
@@ -314,7 +332,17 @@ fn committed_patch_protects_outstanding_readers_and_restamps_new_views() {
         PlaneWrite::new(&auxiliary, 2, &[7u32]),
     ];
     assert!(matches!(
-        chunk.commit_bundle(&queue, &"retained", committed, &bad, next, vec![]),
+        chunk.commit_bundle(
+            &queue,
+            PlaneBundle {
+                identity: &"retained",
+                expected: committed,
+                committed: next,
+                writes: &bad,
+                dirty: vec![],
+                max_extra_bytes: 32,
+            }
+        ),
         Err(ResidentChunkError::PatchRange { .. })
     ));
     assert_eq!(chunk.stamp(), committed);
@@ -324,11 +352,22 @@ fn committed_patch_protects_outstanding_readers_and_restamps_new_views() {
         PlaneWrite::new(&auxiliary, 1, &[7u32]),
     ];
     let stats = chunk
-        .commit_bundle(&queue, &"retained", committed, &good, next, vec![])
+        .commit_bundle(
+            &queue,
+            PlaneBundle {
+                identity: &"retained",
+                expected: committed,
+                committed: next,
+                writes: &good,
+                dirty: vec![],
+                max_extra_bytes: 32,
+            },
+        )
         .unwrap();
     assert_eq!(stats.uploaded, 8);
     assert_eq!(stats.replaced, 16);
-    assert_eq!(stats.scratch, 16);
+    assert_eq!(stats.scratch, 8);
+    assert_eq!(stats.working_bytes().unwrap(), 32);
     assert_eq!(stats.fences, 1);
     println!("{stats:?}");
     assert_eq!(
@@ -337,17 +376,19 @@ fn committed_patch_protects_outstanding_readers_and_restamps_new_views() {
     );
     assert_eq!(readback(&device, &queue, &after), bytes);
     let error = chunk
-        .commit_plane_patch(
+        .commit_bundle(
             &queue,
-            &id,
-            expected,
-            0,
-            &[5u8; 4],
-            ChunkStamp {
-                revision: 14,
-                valid_read_epoch: ReadEpoch::new(22),
+            PlaneBundle {
+                identity: &"retained",
+                expected,
+                committed: ChunkStamp {
+                    revision: 14,
+                    valid_read_epoch: ReadEpoch::new(22),
+                },
+                writes: &[PlaneWrite::new(&id, 0, &[5u8; 4])],
+                dirty: vec![],
+                max_extra_bytes: 20,
             },
-            Vec::new(),
         )
         .unwrap_err();
     assert_eq!(
@@ -410,16 +451,19 @@ fn sparse_patch_batch_publishes_nonadjacent_rows_once_or_not_at_all() {
     ];
 
     chunk
-        .commit_plane_patches(
+        .commit_bundle(
             &queue,
-            &positions,
-            expected,
-            &[
-                PlanePatch::new(4, &slot_one),
-                PlanePatch::new(20, &slot_five),
-            ],
-            committed,
-            dirty.clone(),
+            PlaneBundle {
+                identity: &"body positions",
+                expected,
+                committed,
+                dirty: dirty.clone(),
+                writes: &[
+                    PlaneWrite::new(&positions, 4, &slot_one),
+                    PlaneWrite::new(&positions, 20, &slot_five),
+                ],
+                max_extra_bytes: 288,
+            },
         )
         .unwrap();
     let after = chunk.raw_kernel_view(&positions).unwrap();
@@ -438,19 +482,22 @@ fn sparse_patch_batch_publishes_nonadjacent_rows_once_or_not_at_all() {
     let replacement = [9.0f32, 9.0, 9.0, 1.0];
     let malformed = [4.0f32, 4.0, 4.0, 1.0];
     let rejected = chunk
-        .commit_plane_patches(
+        .commit_bundle(
             &queue,
-            &positions,
-            committed,
-            &[
-                PlanePatch::new(4, &replacement),
-                PlanePatch::new(31, &malformed),
-            ],
-            ChunkStamp {
-                revision: 10,
-                valid_read_epoch: ReadEpoch::new(21),
+            PlaneBundle {
+                identity: &"body positions",
+                expected: committed,
+                committed: ChunkStamp {
+                    revision: 10,
+                    valid_read_epoch: ReadEpoch::new(21),
+                },
+                writes: &[
+                    PlaneWrite::new(&positions, 4, &replacement),
+                    PlaneWrite::new(&positions, 31, &malformed),
+                ],
+                dirty: vec![],
+                max_extra_bytes: 288,
             },
-            Vec::new(),
         )
         .unwrap_err();
     assert!(matches!(rejected, ResidentChunkError::PatchRange { .. }));

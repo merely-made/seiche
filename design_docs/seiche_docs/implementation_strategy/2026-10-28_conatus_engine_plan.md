@@ -2,7 +2,7 @@
 
 > Moved from Mere (`design_docs/mere_docs/implementation_strategy/2026-10-28_conatus_engine_plan.md`) on 2026-11-07 at revision `4fa1686da` under engine-split D25. Paths under `archive_docs/` and the other plans it names are Mere's `design_docs/`.
 
-**Status:** 2026-12-20, in progress. Cut 2026-10-28 from the earlier engine plan in `archive_docs/2026-10-28/`. The body runtime, queries, Nisus site store, first resident planes, Modulus brick traversal and Tenant plain data are built. The [local spatial work plan](2026-12-20_local_spatial_work_plan.md) specifies the games' outstanding T2 and RV work and the cost and correctness conditions for retained contacts. BB, system access, spatial frames, field adapters, scripting and the conditional backend comparison remain here.
+**Status:** 2026-12-21, in progress. Cut 2026-10-28 from the earlier engine plan in `archive_docs/2026-10-28/`. The body runtime, queries, Nisus site store, first resident planes, Modulus brick traversal and Tenant plain data are built. The [local spatial work plan](2026-12-20_local_spatial_work_plan.md) specifies the games' outstanding T2 and RV work and the cost and correctness conditions for retained contacts. BB, system access, spatial frames, field adapters, scripting and the conditional backend comparison remain here.
 
 **For:** the shared spatial runtime that Mesocosm, Eponym, Isocosm and Mere projections consume through product-owned runtime profiles. Mark's ruling of 2026-08-23 set its scope: product profiles conduct, Conatus advances spatial state, reusable mechanics may move early under settled ownership, and cross-product contracts stay provisional until a second game proves them. The consolidation map of 2026-08-28 placed it among realms and the two engines.
 Not here: product profiles, the composition acceptance ledger and gates C3 and C4 (projection grammar plan); the recipe's dynamics slot and the F199 pause that holds T2 (dynamics grammar plan); seiche's physics laws and GPU tier (physics catalog plan); Burn and CubeCL upkeep (distillery models plan); the games-wing decisions, whose canonical home is the Isometry and Mesocosm wing design record, and the Isocosm lane.
@@ -49,7 +49,7 @@ A Conatus module generic over the product's key, planned and documented, not bui
 - From: `archive_docs/2026-10-28/2026-08-22_conatus_engine_plan.md:519-612`
 
 ### RV. Resident spatial world
-The position plane has stable generational slots. [ResidentChunk](../../../crates/conatus/conatus/src/resident/chunk/publication.rs) also publishes multiple sparse ranges in **one** plane and lends device views. A coherent change across several planes, safe overlap with existing readers and incremental consumption by the local brick reader remain open. Isometer owns scene depth and occlusion. A shared lease still needs a shipped producer and consumer.
+The position plane has stable generational slots. [ResidentChunk](../../../crates/conatus/conatus/src/resident/chunk/bundle.rs) publishes disjoint changes across planes at one stamp and keeps earlier device views intact. Spatial readers can take [page slices](../../../crates/conatus/conatus/src/resident/chunk/pages.rs) without assembling a contiguous copy. Isometer owns scene depth and occlusion. A shared lease still needs a shipped producer and consumer.
 - Done when: CPU tactile bodies and GPU field bodies join through one versioned profile-local spatial view and coexist in one spatial world; the cross-product vocabulary becomes stable only after a second game consumes it.
 - Needs: a second game; the lease trigger above.
 - Rulings: -
@@ -115,6 +115,8 @@ Nexus is reconsidered when a product's tactile body load outgrows CPU Rapier. Me
 - 2026-08-31: `quint` was folded into `conatus::resident`, `numen` and `seiche`; `conatus-brick` became `modulus` (2026-08-28); `conatus-voxel` became `nisus` (2026-08-28). Read "Quint" in the old plan as those owners. From: `archive_docs/2026-10-28/2026-08-22_conatus_engine_plan.md:94-118`
 
 ## Progress
+
+- 2026-12-21: RV uses one checked bundle with a host grant, persistent page tables and one publication fence. The [local plan](2026-12-20_local_spatial_work_plan.md) owns the limits and remaining device work.
 
 - 2026-12-20: reconciled the store, body queries, Tenant retirement and adoption status. The local spatial work plan owns the outstanding games contracts. Documentation only.
 

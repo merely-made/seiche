@@ -27,38 +27,37 @@ pub struct Publication {
     pub fences: u32,
 }
 
-impl BufferIdentity {
-    fn valid_range(&self, n: u64) -> bool {
-        self.offset.is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT)
-            && self.size >= n
-            && self
-                .offset
-                .checked_add(n)
-                .is_some_and(|end| end <= self.buffer.size())
+impl Publication {
+    pub fn working_bytes(self) -> Result<u64, ResidentChunkError> {
+        self.replaced
+            .checked_add(self.scratch)
+            .and_then(|bytes| bytes.checked_add(self.uploaded))
+            .ok_or(ResidentChunkError::PublicationOverflow)
     }
+}
+
+pub struct PlaneBundle<'a, I> {
+    pub identity: &'a I,
+    pub expected: ChunkStamp,
+    pub writes: &'a [PlaneWrite<'a>],
+    pub committed: ChunkStamp,
+    pub dirty: Vec<DirtyRegion>,
+    pub max_extra_bytes: u64,
 }
 
 type Ranges<'a> = BTreeMap<&'a PlaneId, Vec<(usize, usize, usize)>>;
 
-impl<I> ResidentChunk<I> {
-    pub fn commit_bundle(
-        &mut self,
-        queue: &wgpu::Queue,
-        identity: &I,
-        expected: ChunkStamp,
-        writes: &[PlaneWrite<'_>],
-        committed: ChunkStamp,
-        dirty: Vec<DirtyRegion>,
-    ) -> Result<Publication, ResidentChunkError>
-    where
-        I: PartialEq,
-    {
-        if identity != &self.identity {
-            return Err(ResidentChunkError::WrongIdentity);
-        }
-        self.publish(queue, expected, writes, committed, dirty)
-    }
+#[derive(Clone, Copy)]
+struct Span {
+    write: usize,
+    source: usize,
+    target: usize,
+    len: usize,
+}
 
+type Pages<'a> = BTreeMap<(&'a PlaneId, usize), Vec<Span>>;
+
+impl<I> ResidentChunk<I> {
     fn ranges<'a>(&self, writes: &[PlaneWrite<'a>]) -> Result<Ranges<'a>, ResidentChunkError> {
         if writes.is_empty() {
             return Err(ResidentChunkError::EmptyBundle);
@@ -117,14 +116,115 @@ impl<I> ResidentChunk<I> {
         Ok(planes)
     }
 
-    pub(super) fn publish(
+    fn plan<'a>(
+        &self,
+        writes: &[PlaneWrite<'a>],
+    ) -> Result<(Pages<'a>, Publication), ResidentChunkError> {
+        let mut pages = Pages::new();
+        let mut stats = Publication::default();
+        for (id, ranges) in self.ranges(writes)? {
+            let table = &self.plane(id)?.pages;
+            for (start, end, write) in ranges {
+                let mut at = start;
+                while at < end {
+                    let page = at / table.page_bytes;
+                    let target = at % table.page_bytes;
+                    let len = (end - at).min(table.page_bytes - target);
+                    let fragments = pages.entry((id, page)).or_default();
+                    if fragments.is_empty() {
+                        let bytes = table.size(page) as u64;
+                        stats.replaced = stats
+                            .replaced
+                            .checked_add(bytes)
+                            .ok_or(ResidentChunkError::PublicationOverflow)?;
+                        stats.scratch = stats.scratch.max(bytes);
+                    }
+                    fragments.push(Span {
+                        write,
+                        source: at - start,
+                        target,
+                        len,
+                    });
+                    stats.uploaded = stats
+                        .uploaded
+                        .checked_add(len as u64)
+                        .ok_or(ResidentChunkError::PublicationOverflow)?;
+                    at += len;
+                }
+            }
+        }
+        Ok((pages, stats))
+    }
+
+    fn stage(
+        &self,
+        device: &wgpu::Device,
+        changes: Pages<'_>,
+        writes: &[PlaneWrite<'_>],
+        scratch_bytes: u64,
+    ) -> Result<(BTreeMap<PlaneId, ResidentPlane>, wgpu::CommandBuffer), ResidentChunkError> {
+        let scratch = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("resident publication scratch"),
+            size: scratch_bytes,
+            usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut commands = device.create_command_encoder(&Default::default());
+        let mut replacements = BTreeMap::new();
+        for ((id, index), fragments) in changes {
+            let plane = self.plane(id)?;
+            let len = plane.pages.size(index);
+            let next = pages::Page::new(self, self.compute().empty(len), len)?;
+            let old = &plane.pages.page(index).allocation;
+            let new = &next.allocation;
+            let bytes = len as u64;
+            if old.same_buffer(new) && old.offset.abs_diff(new.offset) < bytes {
+                return Err(ResidentChunkError::InvalidCopy);
+            }
+            commands.copy_buffer_to_buffer(old.buffer(), old.offset(), &scratch, 0, bytes);
+            for span in fragments {
+                let patch = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("resident plane patch"),
+                    contents: &writes[span.write].bytes[span.source..span.source + span.len],
+                    usage: wgpu::BufferUsages::COPY_SRC,
+                });
+                commands.copy_buffer_to_buffer(
+                    &patch,
+                    0,
+                    &scratch,
+                    span.target as u64,
+                    span.len as u64,
+                );
+            }
+            commands.copy_buffer_to_buffer(&scratch, 0, new.buffer(), new.offset(), bytes);
+            replacements
+                .entry(id.clone())
+                .or_insert_with(|| plane.clone())
+                .pages
+                .replace(index, next);
+        }
+        Ok((replacements, commands.finish()))
+    }
+
+    pub fn commit_bundle(
         &mut self,
         queue: &wgpu::Queue,
-        expected: ChunkStamp,
-        writes: &[PlaneWrite<'_>],
-        committed: ChunkStamp,
-        dirty: Vec<DirtyRegion>,
-    ) -> Result<Publication, ResidentChunkError> {
+        bundle: PlaneBundle<'_, I>,
+    ) -> Result<Publication, ResidentChunkError>
+    where
+        I: PartialEq,
+    {
+        let PlaneBundle {
+            identity,
+            expected,
+            writes,
+            committed,
+            dirty,
+            max_extra_bytes,
+        } = bundle;
+        if identity != &self.identity {
+            return Err(ResidentChunkError::WrongIdentity);
+        }
         if self.stamp != expected {
             return Err(ResidentChunkError::StaleStamp {
                 expected,
@@ -159,55 +259,16 @@ impl<I> ResidentChunk<I> {
                 });
             }
         }
-        let planes = self.ranges(writes)?;
-        let mut transfers = Vec::new();
-        let mut stats = Publication::default();
-        for (id, ranges) in planes {
-            let plane = self.plane(id)?;
-            let len = plane.layout.byte_len();
-            let next = self.compute().empty(len);
-            let old = self.allocation(&plane.handle)?;
-            let new = self.allocation(&next)?;
-            let bytes = len as u64;
-            if !old.valid_range(bytes)
-                || !new.valid_range(bytes)
-                || (old.same_buffer(&new) && old.offset.abs_diff(new.offset) < bytes)
-            {
-                return Err(ResidentChunkError::Resource(
-                    "invalid or aliased plane allocation".into(),
-                ));
-            }
-            stats.replaced += bytes;
-            transfers.push((id, ranges, next, old, new, bytes));
-        }
-        let mut commands = device.create_command_encoder(&Default::default());
-        for (_, ranges, _, old, new, bytes) in &transfers {
-            let scratch = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("resident plane publication"),
-                size: *bytes,
-                usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
+        let (changes, mut stats) = self.plan(writes)?;
+        let required = stats.working_bytes()?;
+        if required > max_extra_bytes {
+            return Err(ResidentChunkError::PublicationBudget {
+                required,
+                available: max_extra_bytes,
             });
-            stats.scratch += bytes;
-            commands.copy_buffer_to_buffer(old.buffer(), old.offset(), &scratch, 0, *bytes);
-            for &(start, end, index) in ranges {
-                let patch = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("resident plane patch"),
-                    contents: writes[index].bytes,
-                    usage: wgpu::BufferUsages::COPY_SRC,
-                });
-                stats.uploaded += (end - start) as u64;
-                commands.copy_buffer_to_buffer(
-                    &patch,
-                    0,
-                    &scratch,
-                    start as u64,
-                    (end - start) as u64,
-                );
-            }
-            commands.copy_buffer_to_buffer(&scratch, 0, new.buffer(), new.offset(), *bytes);
         }
-        let submission = queue.submit([commands.finish()]);
+        let (replacements, commands) = self.stage(device, changes, writes, stats.scratch)?;
+        let submission = queue.submit([commands]);
         let status = device
             .poll(wgpu::PollType::Wait {
                 submission_index: Some(submission),
@@ -220,9 +281,7 @@ impl<I> ResidentChunk<I> {
             ));
         }
         stats.fences = 1;
-        for (id, _, next, _, _, _) in transfers {
-            self.planes.get_mut(id).unwrap().handle = next;
-        }
+        self.planes.extend(replacements);
         self.stamp = committed;
         self.dirty_regions = dirty;
         Ok(stats)

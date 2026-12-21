@@ -64,3 +64,44 @@ failed an invalid last write before publication, then changed two planes.
 Upload 8 bytes, replacement 16, scratch 16, one fence. The old view still
 read the original bytes. These runs do not establish native frame costs,
 hardware loss recovery or cross-page material admission.
+
+## 2026-12-21 · Held readers and bounded publication
+
+Windows, RTX 4060 Laptop GPU, Vulkan, debug profile. From Seiche main
+based on 4c37026, existing pins:
+
+```
+cargo test --offline -p conatus -p modulus -p nisus --features conatus/burn --no-fail-fast -- --test-threads=1 --nocapture
+```
+
+134 passed, four manual probes ignored. The [atlas tests](../../../crates/conatus/conatus/tests/resident_chunk/paged.rs)
+held the original snapshot while publishing nine aligned four-byte edits
+to the same word. Times in microseconds, median and maximum through the
+publication fence; cold creation includes building the page table.
+Separate runs varied with machine load.
+
+| Atlas bytes | Page bytes | Create | Median | Max | Extra working bytes |
+|---:|---:|---:|---:|---:|---:|
+| 393216 | 512 | 63044 | 874 | 2047 | 1028 |
+| 393216 | 4096 | 5809 | 579 | 1021 | 8196 |
+| 393216 | 16384 | 2233 | 610 | 883 | 32772 |
+| 3145728 | 512 | 1072048 | 1292 | 1527 | 1028 |
+| 3145728 | 4096 | 56485 | 969 | 1657 | 8196 |
+| 3145728 | 16384 | 12383 | 652 | 848 | 32772 |
+
+CubeCL in-use bytes increased by one page with the previous view held
+and returned to baseline after release. The extra working column adds one
+scratch page and the four-byte upload to that observed overlap. It is
+requested buffer space, not a driver high-water reading. Both old and new
+views read back byte-exactly after the publishing chunk was changed or
+dropped. A second test touched three pages including a short tail plus
+another plane. The malformed last write, overlapping spans and grant of
+75 bytes failed before mutation. With 76 bytes, 40 replacement, 16 scratch
+and 20 upload bytes passed together at one fence.
+
+After moving directory preparation before the fence and splitting upload
+buffers at page boundaries, all eight `resident_chunk` tests passed again.
+The same 4096-byte pages retained 8196 extra bytes of working space.
+Median admission was 975 µs at 393216 bytes and 3777 µs at 3145728 bytes
+with concurrent compilation. Constant space does not imply constant
+wall-clock latency.
