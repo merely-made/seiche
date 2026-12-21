@@ -55,8 +55,8 @@ tracing = "0.1"
 armillary = { version = "0.1.1", optional = true, git = "https://github.com/merely-made/armillary.git", branch = "main" }
 conatus = { path = "../conatus", version = "0.1.0", default-features = false, features = ["resident"], optional = true }
 wgpu = { version = "30.0.2", default-features = false, optional = true }
-burn = { version = "=0.23.0-pre.3", default-features = false, features = ["std"], optional = true }
-burn-wgpu = { version = "=0.23.0-pre.3", default-features = false, features = ["std", "autotune"], optional = true }
+burn = { version = ">=0.23.0-pre.3", default-features = false, features = ["std"], optional = true }
+burn-wgpu = { version = ">=0.23.0-pre.3", default-features = false, features = ["std", "autotune"], optional = true }
 
 serde = { version = "1", features = ["derive"], optional = true }
 serde_path_to_error = { version = "0.1", optional = true }

@@ -13,8 +13,8 @@ categories = ["data-structures", "science"]
 serde = { version = "1", features = ["derive"] }
 uuid = { version = "1", features = ["serde"] }
 fieldbook = { git = "https://github.com/merely-made/eidetic.git", branch = "main" }
-burn = { version = "=0.23.0-pre.3", default-features = false, features = ["std"], optional = true }
-burn-wgpu = { version = "=0.23.0-pre.3", default-features = false, features = ["std", "autotune"], optional = true }
+burn = { version = ">=0.23.0-pre.3", default-features = false, features = ["std"], optional = true }
+burn-wgpu = { version = ">=0.23.0-pre.3", default-features = false, features = ["std", "autotune"], optional = true }
 rhai = { version = "1.20", default-features = false, features = ["std"], optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
