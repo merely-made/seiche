@@ -38,6 +38,7 @@ pub use nisus::{
 pub use schedule::{Phase, Resources, SystemContext, SystemError};
 #[cfg(feature = "bodies")]
 pub use world::{
-    BodyError, BodyWorld, Interaction, InteractionEvent, InteractionState, RayHit, ShapeContact,
-    StepUpdate, VoxelBox, VoxelCells, VoxelEditSummary,
+    BodyError, BodyWorld, Consequences, Coverage, Detailed, Fall, Interaction, InteractionEvent,
+    InteractionState, LocalFrame, LocatedHit, NativePoint, Neighborhood, RayHit, ShapeContact,
+    SourceStamp, Span, StepUpdate, VoxelBox, VoxelCells, VoxelEditSummary,
 };

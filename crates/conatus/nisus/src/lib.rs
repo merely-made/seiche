@@ -3,7 +3,12 @@ use std::{collections::BTreeMap, error::Error, fmt};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 
 mod store;
-pub use store::{SiteStore, brick_address};
+pub use store::{
+    SiteStore, brick_address,
+    reads::{
+        BrickRange, Patches, RangeRead, Refresh, Retention, Root, Source, Subscription, Transaction,
+    },
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VoxelEdit {
@@ -365,6 +370,7 @@ pub enum VoxelChunkError {
         cell: [u32; 3],
     },
     RevisionOverflow,
+    StaleRoot,
     LogBehind {
         since: u64,
         oldest: u64,
@@ -398,6 +404,7 @@ pub enum VoxelChunkError {
 impl fmt::Display for VoxelChunkError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::StaleRoot => formatter.write_str("the transaction belongs to another store root"),
             Self::EmptyExtent => formatter.write_str("voxel chunk extents must be non-zero"),
             Self::ExtentTooLarge { extent } => {
                 write!(

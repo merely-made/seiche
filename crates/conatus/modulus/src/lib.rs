@@ -4,6 +4,7 @@ mod content;
 mod error;
 mod limits;
 mod map;
+pub mod pages;
 mod trace;
 
 pub use content::ContentMap;
@@ -18,7 +19,9 @@ pub const ATLAS_SLOTS_Z: u32 = 16;
 pub const MAX_ATLAS_SLOTS_Y: u32 = 8;
 pub const MAX_BRICKS: usize = AtlasLimits::DEFAULT.max_bricks();
 
-pub const BRICK_DDA_WGSL: &str = include_str!("brick_dda.wgsl");
+pub const BRICK_DDA_WGSL: &str =
+    concat!(include_str!("atlas.wgsl"), include_str!("brick_dda.wgsl"));
+pub const PAGE_DDA_WGSL: &str = concat!(include_str!("pages.wgsl"), include_str!("brick_dda.wgsl"));
 
 pub type BrickKey = [i16; 3];
 

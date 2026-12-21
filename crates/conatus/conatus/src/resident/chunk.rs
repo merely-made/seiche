@@ -2,7 +2,6 @@ use std::{
     collections::BTreeMap,
     fmt,
     future::Future,
-    mem::size_of_val,
     num::NonZeroU64,
     pin::Pin,
     sync::{Arc, Mutex},
@@ -328,6 +327,7 @@ pub struct ResidentClient {
     compute: Client,
     device: WgpuDevice,
     wgpu_device: Option<wgpu::Device>,
+    queue: Option<wgpu::Queue>,
     orphans: Arc<Mutex<Vec<Orphan>>>,
 }
 
@@ -391,9 +391,9 @@ pub enum ResidentChunkError {
         region: DirtyRegion,
         chunk_extent: [u32; 3],
     },
-    PatchRequiresSinglePlane {
-        plane_count: usize,
-    },
+    WrongIdentity,
+    WrongQueue,
+    EmptyBundle,
     EmptyPatchBatch {
         plane: PlaneId,
     },
@@ -424,6 +424,10 @@ pub enum ResidentChunkError {
     },
     Resource(String),
 }
+
+#[path = "chunk/bundle.rs"]
+mod bundle;
+pub use bundle::{PlaneWrite, Publication};
 
 #[path = "chunk/publication.rs"]
 mod publication;

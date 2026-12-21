@@ -36,6 +36,7 @@ burn = [
     "resident",
     "dep:burn",
     "burn/wgpu",
+    "burn/extension",
     "dep:burn-wgpu",
 ]
 
@@ -76,6 +77,7 @@ name = "world_joints"
 required-features = ["bodies"]
 
 [dev-dependencies]
+modulus = { path = "../modulus" }
 serde_json = "1"
 sha2 = "0.11"
 pollster = "0.4"

@@ -2,8 +2,13 @@
 
 use conatus::resident::{
     ChunkBounds, ChunkStamp, DirtyRegion, PlaneClass, PlaneElementType, PlaneId, PlanePatch,
-    RawKernelView, ReadEpoch, ResidentChunk, ResidentChunkError, ResidentClient,
+    PlaneWrite, RawKernelView, ReadEpoch, ResidentChunk, ResidentChunkError, ResidentClient,
 };
+
+#[path = "resident_chunk/page_trace.rs"]
+mod page_trace;
+
+static DEVICE_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn setup() -> Option<burn::backend::wgpu::WgpuSetup> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
@@ -66,6 +71,7 @@ fn readback(device: &wgpu::Device, queue: &wgpu::Queue, view: &RawKernelView) ->
 
 #[test]
 fn burn_and_raw_views_are_the_same_cubecl_allocation() {
+    let _device_test = DEVICE_TEST.lock().unwrap_or_else(|e| e.into_inner());
     let Some(setup) = setup() else {
         eprintln!("no wgpu adapter: skipping the resident chunk receipt");
         return;
@@ -112,7 +118,9 @@ fn burn_and_raw_views_are_the_same_cubecl_allocation() {
         .expect("resident tensor is a wgpu tensor");
     let managed = primitive
         .client
-        .get_resource::<cubecl::wgpu::WgpuServer<cubecl::wgpu::AutoCompiler>>(primitive.handle.clone())
+        .get_resource::<cubecl::wgpu::WgpuServer<cubecl::wgpu::AutoCompiler>>(
+            primitive.handle.clone(),
+        )
         .unwrap();
     let resource = managed.resource();
     assert_eq!(&resource.buffer, raw.allocation().buffer());
@@ -122,6 +130,7 @@ fn burn_and_raw_views_are_the_same_cubecl_allocation() {
 
 #[test]
 fn exact_plane_keeps_its_integer_type_in_the_raw_view() {
+    let _device_test = DEVICE_TEST.lock().unwrap_or_else(|e| e.into_inner());
     let Some(setup) = setup() else {
         eprintln!("no wgpu adapter: skipping the resident chunk type receipt");
         return;
@@ -155,6 +164,7 @@ fn exact_plane_keeps_its_integer_type_in_the_raw_view() {
 
 #[test]
 fn a_lease_reports_the_bytes_its_shape_describes() {
+    let _device_test = DEVICE_TEST.lock().unwrap_or_else(|e| e.into_inner());
     let Some(setup) = setup() else {
         eprintln!("no wgpu adapter: skipping the lease receipt");
         return;
@@ -196,7 +206,8 @@ fn a_lease_reports_the_bytes_its_shape_describes() {
 }
 
 #[test]
-fn committed_patch_retains_the_allocation_and_restamps_new_views() {
+fn committed_patch_protects_outstanding_readers_and_restamps_new_views() {
+    let _device_test = DEVICE_TEST.lock().unwrap_or_else(|e| e.into_inner());
     let Some(setup) = setup() else {
         eprintln!("no wgpu adapter: skipping the resident patch receipt");
         return;
@@ -270,7 +281,7 @@ fn committed_patch_retains_the_allocation_and_restamps_new_views() {
         .unwrap();
     let after = chunk.raw_kernel_view(&id).unwrap();
 
-    assert_eq!(before.allocation(), after.allocation());
+    assert_ne!(before.allocation(), after.allocation());
     assert_eq!(
         before.stamp(),
         expected,
@@ -281,30 +292,50 @@ fn committed_patch_retains_the_allocation_and_restamps_new_views() {
     let bytes = readback(&device, &queue, &after);
     assert_eq!(bytes, &[3, 7, 4, 5, 11, 12, 13, 14]);
 
+    assert_eq!(
+        readback(&device, &queue, &before),
+        &[3, 7, 4, 5, 6, 7, 8, 9]
+    );
     let auxiliary = PlaneId::new("auxiliary").unwrap();
     chunk
-        .insert_plane(auxiliary, PlaneClass::Derived, [8, 1, 1], &[0u8; 8])
-        .unwrap();
-    let bundle_error = chunk
-        .commit_plane_patch(
-            &queue,
-            &id,
-            committed,
-            0,
-            &[5u8; 4],
-            ChunkStamp {
-                revision: 14,
-                valid_read_epoch: ReadEpoch::new(22),
-            },
-            Vec::new(),
+        .insert_plane(
+            auxiliary.clone(),
+            PlaneClass::Derived,
+            [2, 1, 1],
+            &[0u32; 2],
         )
-        .unwrap_err();
-    assert_eq!(
-        bundle_error,
-        ResidentChunkError::PatchRequiresSinglePlane { plane_count: 2 }
-    );
+        .unwrap();
+    let next = ChunkStamp {
+        revision: 14,
+        valid_read_epoch: ReadEpoch::new(22),
+    };
+    let bad = [
+        PlaneWrite::new(&id, 0, &[5u8; 4]),
+        PlaneWrite::new(&auxiliary, 2, &[7u32]),
+    ];
+    assert!(matches!(
+        chunk.commit_bundle(&queue, &"retained", committed, &bad, next, vec![]),
+        Err(ResidentChunkError::PatchRange { .. })
+    ));
     assert_eq!(chunk.stamp(), committed);
-
+    assert_eq!(readback(&device, &queue, &after), bytes);
+    let good = [
+        PlaneWrite::new(&id, 0, &[5u8; 4]),
+        PlaneWrite::new(&auxiliary, 1, &[7u32]),
+    ];
+    let stats = chunk
+        .commit_bundle(&queue, &"retained", committed, &good, next, vec![])
+        .unwrap();
+    assert_eq!(stats.uploaded, 8);
+    assert_eq!(stats.replaced, 16);
+    assert_eq!(stats.scratch, 16);
+    assert_eq!(stats.fences, 1);
+    println!("{stats:?}");
+    assert_eq!(
+        readback(&device, &queue, &chunk.raw_kernel_view(&auxiliary).unwrap()),
+        &[0, 0, 0, 0, 7, 0, 0, 0]
+    );
+    assert_eq!(readback(&device, &queue, &after), bytes);
     let error = chunk
         .commit_plane_patch(
             &queue,
@@ -323,14 +354,15 @@ fn committed_patch_retains_the_allocation_and_restamps_new_views() {
         error,
         ResidentChunkError::StaleStamp {
             expected,
-            actual: committed,
+            actual: next,
         }
     );
-    assert_eq!(chunk.stamp(), committed, "a stale patch changed the stamp");
+    assert_eq!(chunk.stamp(), next, "a stale patch changed the stamp");
 }
 
 #[test]
 fn sparse_patch_batch_publishes_nonadjacent_rows_once_or_not_at_all() {
+    let _device_test = DEVICE_TEST.lock().unwrap_or_else(|e| e.into_inner());
     let Some(setup) = setup() else {
         eprintln!("no wgpu adapter: skipping the resident sparse-patch receipt");
         return;
@@ -391,7 +423,7 @@ fn sparse_patch_batch_publishes_nonadjacent_rows_once_or_not_at_all() {
         )
         .unwrap();
     let after = chunk.raw_kernel_view(&positions).unwrap();
-    assert_eq!(before.allocation(), after.allocation());
+    assert_ne!(before.allocation(), after.allocation());
     assert_eq!(before.stamp(), expected);
     assert_eq!(after.stamp(), committed);
     assert_eq!(chunk.dirty_regions(), dirty);

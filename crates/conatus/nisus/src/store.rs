@@ -1,4 +1,12 @@
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+mod index;
+pub mod reads;
+use index::Tree;
+use reads::{Entry, Patches, Root};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use sha2::{Digest, Sha256};
@@ -14,9 +22,10 @@ const BRICK_DOMAIN: &[u8] = b"nisus.brick";
 pub struct SiteStore<T> {
     extent: [u32; 3],
     revision: u64,
-    deviations: BTreeMap<[i64; 3], ([u8; 32], [u8; 32])>,
-    contents: BTreeMap<[u8; 32], (Box<[T]>, u32)>,
-    log: VecDeque<(u64, Box<[[i64; 3]]>)>,
+    root: Root,
+    deviations: Tree<[i64; 3], ([u8; 32], [u8; 32])>,
+    contents: Tree<[u8; 32], (Arc<[T]>, u32)>,
+    log: Tree<u64, Entry>,
     retain: usize,
 }
 
@@ -47,9 +56,10 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
         Ok(Self {
             extent,
             revision: 0,
-            deviations: BTreeMap::new(),
-            contents: BTreeMap::new(),
-            log: VecDeque::new(),
+            root: Root::new(),
+            deviations: Tree::default(),
+            contents: Tree::default(),
+            log: Tree::default(),
             retain,
         })
     }
@@ -67,6 +77,10 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
     }
 
     pub fn set_retain(&mut self, retain: usize) {
+        if retain == self.retain {
+            return;
+        }
+        self.root = Root::new();
         self.retain = retain;
         self.trim_log();
     }
@@ -98,21 +112,34 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
         self.contents.len()
     }
 
-    #[allow(clippy::type_complexity)]
     pub fn apply_edits(
         &mut self,
         expected_revision: u64,
         max_edits: usize,
         edits: impl IntoIterator<Item = ([i64; 3], T)>,
-        mut baseline: impl FnMut([i64; 3]) -> Option<Vec<T>>,
-    ) -> Result<Vec<([i64; 3], VoxelPatch<T>)>, VoxelChunkError> {
+        baseline: impl FnMut([i64; 3]) -> Option<Vec<T>>,
+    ) -> Result<Patches<T>, VoxelChunkError> {
         if expected_revision != self.revision {
             return Err(VoxelChunkError::StaleRevision {
                 expected: expected_revision,
                 actual: self.revision,
             });
         }
-        let edits: Vec<_> = edits.into_iter().collect();
+        let tx = self.stage_edits(&self.root, max_edits, edits, baseline, |_, _| u64::MAX)?;
+        self.commit(tx)
+    }
+
+    fn write(
+        &mut self,
+        max_edits: usize,
+        edits: impl IntoIterator<Item = ([i64; 3], T)>,
+        mut baseline: impl FnMut([i64; 3]) -> Option<Vec<T>>,
+        properties: impl Fn(&T, &T) -> u64,
+    ) -> Result<Patches<T>, VoxelChunkError> {
+        let edits: Vec<_> = edits
+            .into_iter()
+            .take(max_edits.saturating_add(1))
+            .collect();
         if edits.len() > max_edits {
             return Err(VoxelChunkError::BatchTooLarge {
                 requested: edits.len(),
@@ -132,18 +159,22 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
             previous_revision
         };
 
-        let mut changed = Vec::new();
+        let mut changed = Tree::default();
         let mut patches = Vec::with_capacity(staged.len());
         for chunk in staged {
             if !chunk.changes.is_empty() {
                 let content = brick_address(self.extent, &chunk.cells);
                 self.release(chunk.chunk);
                 if content != chunk.baseline {
-                    self.hold(content, chunk.cells);
+                    self.hold(content, chunk.cells)?;
                     self.deviations
                         .insert(chunk.chunk, (content, chunk.baseline));
                 }
-                changed.push(chunk.chunk);
+                let flags = chunk
+                    .changes
+                    .iter()
+                    .fold(0, |mask, c| mask | properties(&c.previous, &c.value));
+                changed.insert(chunk.chunk, flags);
             }
             let dirty_regions = VoxelRegion::covering(&chunk.changes).into_iter().collect();
             patches.push((
@@ -159,7 +190,16 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
         }
         if changing {
             self.revision = revision;
-            self.log.push_back((revision, changed.into_boxed_slice()));
+            if self.retain > 0 {
+                self.log.insert(
+                    revision,
+                    Entry {
+                        before: self.root(),
+                        changes: changed,
+                    },
+                );
+            }
+            self.root = Root::new();
             self.trim_log();
         }
         Ok(patches)
@@ -175,22 +215,25 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
                 revision: self.revision,
             });
         }
-        let oldest = self
-            .log
-            .front()
-            .map_or(self.revision, |(first, _)| first - 1);
+        let oldest = self.revision - self.log.len() as u64;
         if revision < oldest {
             return Err(VoxelChunkError::LogBehind {
                 since: revision,
                 oldest,
             });
         }
-        Ok(self
-            .log
-            .iter()
-            .filter(|(entry, _)| *entry > revision)
-            .flat_map(|(_, chunks)| chunks.iter().copied())
-            .collect())
+        let mut dirty = BTreeSet::new();
+        for n in revision..self.revision {
+            dirty.extend(
+                self.log
+                    .get(&(n + 1))
+                    .unwrap()
+                    .changes
+                    .iter()
+                    .map(|(chunk, _)| *chunk),
+            );
+        }
+        Ok(dirty)
     }
 
     pub fn occupancy_edits(
@@ -249,7 +292,7 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
         for (chunk, (requested, cells_edited)) in by_chunk {
             let (mut cells, baseline_address) = match self.deviations.get(&chunk) {
                 Some((content, baseline_address)) => {
-                    let cells = &self.contents[content].0;
+                    let cells = &self.contents.get(content).unwrap().0;
                     (cells.to_vec(), *baseline_address)
                 },
                 None => {
@@ -293,24 +336,35 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
         let Some((content, _)) = self.deviations.remove(&chunk) else {
             return;
         };
-        if let Some((_, holders)) = self.contents.get_mut(&content) {
-            *holders -= 1;
-            if *holders == 0 {
-                self.contents.remove(&content);
-            }
+        if let Some((cells, holders)) = self.contents.remove(&content)
+            && holders > 1
+        {
+            self.contents.insert(content, (cells, holders - 1));
         }
     }
 
-    fn hold(&mut self, content: [u8; 32], cells: Vec<T>) {
-        self.contents
-            .entry(content)
-            .or_insert_with(|| (cells.into_boxed_slice(), 0))
-            .1 += 1;
+    fn hold(&mut self, content: [u8; 32], cells: Vec<T>) -> Result<(), VoxelChunkError> {
+        let (data, count) = self
+            .contents
+            .get(&content)
+            .cloned()
+            .unwrap_or_else(|| (Arc::from(cells), 0));
+        self.contents.insert(
+            content,
+            (
+                data,
+                count
+                    .checked_add(1)
+                    .ok_or(VoxelChunkError::RevisionOverflow)?,
+            ),
+        );
+        Ok(())
     }
 
     fn trim_log(&mut self) {
         while self.log.len() > self.retain {
-            self.log.pop_front();
+            self.log
+                .remove(&(self.revision - self.log.len() as u64 + 1));
         }
     }
 
@@ -417,22 +471,28 @@ impl<T: Clone + Eq + Serialize> SiteStore<T> {
             if brick_address(wire.extent, &cells) != address {
                 return Err(VoxelChunkError::AddressMismatch { address });
             }
-            store
-                .contents
-                .insert(address, (cells.into_boxed_slice(), 0));
+            store.contents.insert(address, (Arc::from(cells), 0));
         }
         for (chunk, content, baseline) in wire.deviations {
-            if !store.contents.contains_key(&content) {
+            let Some((cells, held)) = store.contents.get(&content).cloned() else {
                 return Err(VoxelChunkError::DanglingAddress { chunk });
-            }
-            if let Some((previous, _)) = store.deviations.insert(chunk, (content, baseline))
-                && let Some((_, held)) = store.contents.get_mut(&previous)
+            };
+            if content == baseline
+                || store
+                    .deviations
+                    .insert(chunk, (content, baseline))
+                    .is_some()
             {
-                *held -= 1;
+                return Err(VoxelChunkError::AddressMismatch { address: content });
             }
-            if let Some((_, held)) = store.contents.get_mut(&content) {
-                *held += 1;
-            }
+            store.contents.insert(
+                content,
+                (
+                    cells,
+                    held.checked_add(1)
+                        .ok_or(VoxelChunkError::RevisionOverflow)?,
+                ),
+            );
         }
         if let Some((address, _)) = store
             .contents

@@ -46,10 +46,21 @@ pub(crate) fn walk(
     far: f32,
     material_at: impl Fn([i32; 3]) -> u8,
 ) -> BrickTrace {
+    checked_walk(space, eye, direction, far, |at| Some(material_at(at)))
+        .expect("dense mapping covers the walk")
+}
+
+pub(crate) fn checked_walk(
+    space: &BrickTraceSpace,
+    eye: [f32; 3],
+    direction: [f32; 3],
+    far: f32,
+    material_at: impl Fn([i32; 3]) -> Option<u8>,
+) -> Result<BrickTrace, [i32; 3]> {
     let [enter, exit] = brick_ray_box(space, far, eye, direction);
     let start_t = enter.max(0.0) + 0.0001;
     if enter > exit || start_t > exit {
-        return BrickTrace::Clear;
+        return Ok(BrickTrace::Clear);
     }
     let low = [0, 1, 2].map(|i| space.world_min[i] as i32);
     let high = [0, 1, 2].map(|i| low[i] + space.pointer_extent[i] as i32 * 8 - 1);
@@ -62,14 +73,14 @@ pub(crate) fn walk(
     let mut t = start_t;
     let mut normal = [0.0, 1.0, 0.0];
     for _ in 0..1024 {
-        let material = material_at(voxel);
+        let material = material_at(voxel).ok_or(voxel)?;
         if material != 0 {
-            return BrickTrace::Hit(BrickHit {
+            return Ok(BrickTrace::Hit(BrickHit {
                 voxel,
                 material,
                 t,
                 normal,
-            });
+            }));
         }
         let axis = if crossing[0] <= crossing[1] && crossing[0] <= crossing[2] {
             0
@@ -84,10 +95,10 @@ pub(crate) fn walk(
         normal = [0.0; 3];
         normal[axis] = -step[axis] as f32;
         if t > exit || t > far {
-            return BrickTrace::Clear;
+            return Ok(BrickTrace::Clear);
         }
     }
-    BrickTrace::Exhausted
+    Ok(BrickTrace::Exhausted)
 }
 
 pub(crate) fn brick_ray_box(

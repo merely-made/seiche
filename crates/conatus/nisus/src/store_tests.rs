@@ -109,7 +109,7 @@ fn drawn_write(seed: u64, write: i64, oracle: &Oracle) -> Vec<([i64; 3], u8)> {
 
 fn check_invariants(store: &SiteStore<u8>, seed: u64) {
     let mut holders: BTreeMap<[u8; 32], u32> = BTreeMap::new();
-    for (chunk, (content, base)) in &store.deviations {
+    for (chunk, (content, base)) in store.deviations.iter() {
         assert_ne!(content, base, "a deviation equal to its baseline");
         assert_eq!(*base, brick_address(EXTENT, &baseline_cells(seed, *chunk)));
         *holders.entry(*content).or_default() += 1;
@@ -165,15 +165,15 @@ fn the_store_reads_as_the_dense_oracle_and_undoes_to_nothing() {
                 assert!(result.iter().all(|(_, p)| p.changes.is_empty()));
             } else {
                 assert_eq!(store.revision(), before + 1);
-                assert_eq!(store.log.back().unwrap().0, before + 1);
+                assert!(store.log.get(&(before+1)).is_some());
                 assert_eq!(
                     store
                         .log
-                        .back()
+                        .get(&(before+1))
                         .unwrap()
-                        .1
+                        .changes
                         .iter()
-                        .copied()
+                        .map(|(c,_)| *c)
                         .collect::<BTreeSet<_>>(),
                     changed
                 );
@@ -222,7 +222,7 @@ fn shared_content_is_stored_once() {
         .unwrap();
     assert_eq!(store.deviation_count(), 2);
     assert_eq!(store.content_count(), 1);
-    assert_eq!(store.contents.values().next().unwrap().1, 2);
+    assert_eq!(store.contents.iter().next().unwrap().1.1, 2);
     store.apply_edits(1, 4, [([0, 0, 0], 0u8)], flat).unwrap();
     assert_eq!((store.deviation_count(), store.content_count()), (1, 1));
 }
@@ -316,7 +316,7 @@ fn consumers_read_changes_at_their_own_cadence() {
                 .apply_edits(revision, 64, edits, baseline(seed))
                 .unwrap();
             if store.revision() > revision {
-                truth.push(store.log.back().unwrap().1.iter().copied().collect());
+                truth.push(store.log.get(&store.revision).unwrap().changes.iter().map(|(c,_)|*c).collect());
             }
             for (last, cadence) in &mut consumers {
                 if write % *cadence != *cadence - 1 {
@@ -383,7 +383,7 @@ fn a_save_round_trips_and_refuses_tampering() {
     let loaded: SiteStore<u8> = postcard::from_bytes(&saved).unwrap();
     assert_eq!(loaded, store);
     assert_eq!(loaded.retain(), 0);
-    assert!(loaded.log.is_empty());
+    assert!(loaded.log.len()==0);
     let json: SiteStore<u8> =
         serde_json::from_str(&serde_json::to_string(&store).unwrap()).unwrap();
     assert_eq!(json, store);

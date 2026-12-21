@@ -21,6 +21,7 @@ impl BodyWorld {
             active_interactions: BTreeSet::new(),
             pending_events: Vec::new(),
             query_stale: BTreeSet::new(),
+            sources:BTreeMap::new(),
             joints: joints::JointTable::default(),
         })
     }
@@ -94,6 +95,7 @@ impl BodyWorld {
         }
 
         self.backend.remove(id)?;
+        self.sources.retain(|k,_|k.body()!=id);
         let slot = &mut self.slots[id.slot() as usize];
         slot.occupied = false;
         slot.collider_revisions.clear();
@@ -258,6 +260,7 @@ impl BodyWorld {
         let previous_revision = self.collider_revision(collider)?;
         self.collider_slot(collider)?;
         let effective = self.backend.edit_voxels(collider, &edits)?;
+        self.sources.remove(&collider);
 
         if effective.is_empty() {
             return Ok(VoxelEditSummary {

@@ -5,44 +5,12 @@ struct BrickTraceSpace {
     pointer_base: vec4<u32>,
 };
 
-@group(0) @binding(0) var brick_pointers: texture_3d<u32>;
-@group(0) @binding(1) var brick_atlas: texture_3d<u32>;
-
 struct BrickHit {
     material: u32,
     t: f32,
     normal: vec3<f32>,
     found: bool,
 };
-
-fn brick_material_at(space: BrickTraceSpace, voxel: vec3<i32>) -> u32 {
-    let local = voxel - vec3<i32>(space.world_min.xyz);
-    if (any(local < vec3<i32>(0))) {
-        return 0u;
-    }
-    let cell = local / 8;
-    let limits = vec3<i32>(space.pointer_extent.xyz);
-    if (any(cell < vec3<i32>(0)) || any(cell >= limits)) {
-        return 0u;
-    }
-    let slot = textureLoad(brick_pointers, cell + vec3<i32>(space.pointer_base.xyz), 0).x;
-    if (slot == 0u) {
-        return 0u;
-    }
-    let index = slot - 1u;
-    let sx = space.atlas_slots.x;
-    let sz = space.atlas_slots.z;
-    let slot_x = index % sx;
-    let slot_z = (index / sx) % sz;
-    let slot_y = index / (sx * sz);
-    let within = local - cell * 8;
-    let atlas_at = vec3<i32>(
-        i32(slot_x * 8u) + within.x,
-        i32(slot_y * 8u) + within.y,
-        i32(slot_z * 8u) + within.z,
-    );
-    return textureLoad(brick_atlas, atlas_at, 0).x;
-}
 
 fn brick_ray_box(
     space: BrickTraceSpace,
@@ -80,16 +48,27 @@ fn brick_crossing(origin: f32, direction: f32, voxel: i32) -> f32 {
     return 1e30;
 }
 
-fn brick_dda(
+struct BrickWalk {
+    hit: BrickHit,
+    voxel: vec3<i32>,
+    status: u32,
+    generation: u32,
+    placement: u32,
+};
+
+fn brick_walk(
     space: BrickTraceSpace,
+    cut_y: i32,
     far: f32,
     eye: vec3<f32>,
     direction: vec3<f32>,
-) -> BrickHit {
+) -> BrickWalk {
+    let miss=BrickHit(0u, far, vec3(0.0,1.0,0.0),false);
+    let clear=BrickWalk(miss,vec3<i32>(0),0u,space.pointer_base.w,space.atlas_slots.w);
     let interval = brick_ray_box(space, far, eye, direction);
     let start_t = max(interval.x, 0.0) + 0.0001;
     if (interval.x > interval.y || start_t > interval.y) {
-        return BrickHit(0u, far, vec3(0.0, 1.0, 0.0), false);
+        return clear;
     }
     let low = vec3<i32>(space.world_min.xyz);
     let high = low + vec3<i32>(space.pointer_extent.xyz) * 8 - vec3(1);
@@ -107,9 +86,13 @@ fn brick_dda(
     var t = start_t;
     var normal = vec3(0.0, 1.0, 0.0);
     for (var count = 0; count < 1024; count = count + 1) {
-        let material = brick_material_at(space, voxel);
+        var material=0u;
+        if (voxel.y<=cut_y){material=brick_material_at(space,voxel);}
+        if (material>255u){
+            return BrickWalk(miss,voxel,2u,space.pointer_base.w,space.atlas_slots.w);
+        }
         if (material != 0u) {
-            return BrickHit(material, t, normal, true);
+            return BrickWalk(BrickHit(material, t, normal, true),voxel,1u,space.pointer_base.w,space.atlas_slots.w);
         }
         if (crossing.x <= crossing.y && crossing.x <= crossing.z) {
             t = crossing.x;
@@ -128,8 +111,12 @@ fn brick_dda(
             normal = vec3(0.0, 0.0, -f32(step.z));
         }
         if (t > interval.y || t > far) {
-            break;
+            return clear;
         }
     }
-    return BrickHit(0u, far, vec3(0.0, 1.0, 0.0), false);
+    return BrickWalk(miss,voxel,3u,space.pointer_base.w,space.atlas_slots.w);
+}
+
+fn brick_dda(space:BrickTraceSpace,far:f32,eye:vec3<f32>,direction:vec3<f32>)->BrickHit {
+    return brick_walk(space,2147483647,far,eye,direction).hit;
 }

@@ -11,6 +11,12 @@ use crate::{
 };
 
 mod joints;
+mod local;
+mod transfer;
+pub use local::{
+    Consequences, Coverage, Detailed, Fall, LocalFrame, LocatedHit, NativePoint, Neighborhood,
+    SourceStamp, Span,
+};
 mod queries;
 mod rapier;
 
@@ -177,6 +183,7 @@ pub struct BodyWorld {
     active_interactions: BTreeSet<InteractionKey>,
     pending_events: Vec<InteractionEvent>,
     query_stale: BTreeSet<BodyId>,
+    sources: BTreeMap<ColliderId, SourceStamp>,
     joints: joints::JointTable,
 }
 

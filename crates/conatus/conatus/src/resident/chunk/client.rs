@@ -3,9 +3,11 @@ use super::*;
 impl ResidentClient {
     pub fn init(setup: WgpuSetup) -> Self {
         let wgpu_device = setup.device.clone();
+        let queue = setup.queue.clone();
         let device = init_device(setup, RuntimeOptions::default());
         Self {
             wgpu_device: Some(wgpu_device),
+            queue: Some(queue),
             ..Self::from_registered_device(device)
         }
     }
@@ -32,6 +34,7 @@ impl ResidentClient {
             compute,
             device,
             wgpu_device: None,
+            queue: None,
             orphans: Arc::default(),
         }
     }

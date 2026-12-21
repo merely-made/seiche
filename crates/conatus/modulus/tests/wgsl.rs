@@ -5,6 +5,10 @@ use naga::valid::{Capabilities, ValidationFlags, Validator};
 
 #[test]
 fn the_shared_wgsl_validates_and_matches_the_trace_space() {
+    let pages = naga::front::wgsl::parse_str(modulus::PAGE_DDA_WGSL).expect("page shader");
+    Validator::new(ValidationFlags::all(), Capabilities::all())
+        .validate(&pages)
+        .unwrap();
     let module = naga::front::wgsl::parse_str(BRICK_DDA_WGSL).expect("the WGSL parses");
     Validator::new(ValidationFlags::all(), Capabilities::all())
         .validate(&module)

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod joints;
 mod queries;
+mod transfer;
 
 pub(super) use queries::VoxelCellWalk;
 

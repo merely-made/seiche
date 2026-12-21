@@ -1,6 +1,6 @@
 # Local spatial work for a large editable world
 
-**Status:** 2026-12-20, plan. This is the Seiche side of the games work.
+**Status:** 2026-12-20, in progress. This is the Seiche side of the games work.
 The [Conatus engine plan](2026-10-28_conatus_engine_plan.md) sets authority
 and adoption rules. [Hunk seams](2026-12-08_hunk_seams_plan.md) S1–S5 are
 built foundations, not the end state.
@@ -246,6 +246,8 @@ A packed result must justify itself after address decoding and publication.
 
 ## Findings
 
+The first five entries describe the pre-replacement callers and engines.
+
 - 2026-12-20. [Nisus](../../../crates/conatus/nisus/src/store.rs) owns
   both maps, boxed payloads and a bounded log in a derived clone. In
   `isocosm/shared/isometer/crates/isometer-space/src/store.rs` and
@@ -274,7 +276,38 @@ A packed result must justify itself after address decoding and publication.
   uses a pointer volume over slots. The CPU walk distinguishes exhaustion
   from clear. None of these are a native world address.
 
+- 2026-12-20. [Store reads](../../../crates/conatus/nisus/src/store/reads.rs)
+  distinguish branch and generator from a particular immutable root.
+  `deviations_in` accepts half-open brick bounds. Only explicit whole-store
+  enumeration and serialization need the complete list. A clone shares
+  immutable paths. A stale or detached reader rebuilds its own cover.
+- 2026-12-20. [Coverage](../../../crates/conatus/conatus/src/world/local.rs)
+  uses half-open space and time, source stamps and signed frame axes.
+  `isolated_fall` is a refusal check. The host must bound future motion,
+  account for effects through arrival and repeat the check on changed
+  inputs. A query miss outside the requested cover is an error. A
+  [transfer](../../../crates/conatus/conatus/src/world/transfer.rs)
+  keeps the host's key and rejects dividing active contacts or joints.
+- 2026-12-20. [Bundle publication](../../../crates/conatus/conatus/src/resident/chunk/bundle.rs)
+  replaces touched handles after the device fence. A one-plane write uses
+  the same publisher. Callers needing publication must register the queue
+  and device together. The alternate registered-compute handle alone does
+  not establish queue identity.
+- 2026-12-20. [Page costs](../../../crates/conatus/modulus/src/pages.rs)
+  count the aligned directory and payload through the last retained view.
+  The same [walk](../../../crates/conatus/modulus/src/brick_dda.wgsl)
+  samples dense textures and a packed storage buffer. Exact crossing ties
+  take X before Y before Z. A missing page ends a pick before later matter.
+
 ## Progress
 
 - 2026-12-20. Planned the replacement boundaries and reconciled the
-  Conatus engine plan with the current callers. Runtime changes remain open.
+  Conatus engine plan with the current callers. Runtime changes were open at that point.
+- 2026-12-20. Replaced store cloning and range scans in Nisus. Added
+  coverage, bounded fall checks, frame changes and grouped transfers to
+  BodyWorld. Replaced resident in-place updates with immutable bundles.
+  Added budgeted packed pages and device walk parity. The
+  [measurements](../../archive_docs/receipts/2026-12-20_local_spatial_work_plan_receipts.md)
+  cover these engines. Product adoption, complete-world trajectory
+  comparisons, compact front admission with exact boundary accounts,
+  device loss and native frame costs remain open.

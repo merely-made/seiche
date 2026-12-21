@@ -113,107 +113,21 @@ impl<I> ResidentChunk<I> {
         committed_stamp: ChunkStamp,
         dirty_regions: Vec<DirtyRegion>,
     ) -> Result<(), ResidentChunkError> {
-        if self.stamp != expected_stamp {
-            return Err(ResidentChunkError::StaleStamp {
-                expected: expected_stamp,
-                actual: self.stamp,
-            });
-        }
-        if committed_stamp.revision <= expected_stamp.revision
-            || committed_stamp.valid_read_epoch <= expected_stamp.valid_read_epoch
-        {
-            return Err(ResidentChunkError::NonAdvancingStamp {
-                previous: expected_stamp,
-                committed: committed_stamp,
-            });
-        }
-        for region in &dirty_regions {
-            let fits = !region.extent.contains(&0)
-                && (0..3).all(|axis| {
-                    region.origin[axis]
-                        .checked_add(region.extent[axis])
-                        .is_some_and(|end| end <= self.bounds.extent[axis])
-                });
-            if !fits {
-                return Err(ResidentChunkError::DirtyRegionOutOfBounds {
-                    region: *region,
-                    chunk_extent: self.bounds.extent,
-                });
-            }
-        }
-
         if patches.is_empty() {
             return Err(ResidentChunkError::EmptyPatchBatch { plane: id.clone() });
         }
-
-        let plane = self.plane(id)?;
-        if self.planes.len() != 1 {
-            return Err(ResidentChunkError::PatchRequiresSinglePlane {
-                plane_count: self.planes.len(),
-            });
-        }
-        if plane.layout.element_type != T::ELEMENT_TYPE {
-            return Err(ResidentChunkError::PatchElementType {
-                plane: id.clone(),
-                expected: plane.layout.element_type,
-                actual: T::ELEMENT_TYPE,
-            });
-        }
-
-        let alignment = wgpu::COPY_BUFFER_ALIGNMENT as usize;
-        let mut ranges = Vec::with_capacity(patches.len());
-        for (index, patch) in patches.iter().enumerate() {
-            let byte_offset = patch
-                .element_offset
-                .checked_mul(T::ELEMENT_TYPE.byte_width())
-                .ok_or_else(|| ResidentChunkError::PatchRangeOverflow { plane: id.clone() })?;
-            let byte_len = size_of_val(patch.values);
-            let byte_end = byte_offset
-                .checked_add(byte_len)
-                .ok_or_else(|| ResidentChunkError::PatchRangeOverflow { plane: id.clone() })?;
-            if byte_len == 0 || byte_end > plane.layout.byte_len() {
-                return Err(ResidentChunkError::PatchRange {
-                    plane: id.clone(),
-                    byte_offset,
-                    byte_len,
-                    plane_byte_len: plane.layout.byte_len(),
-                });
-            }
-            if !byte_offset.is_multiple_of(alignment) || !byte_len.is_multiple_of(alignment) {
-                return Err(ResidentChunkError::UnalignedPatch {
-                    plane: id.clone(),
-                    byte_offset,
-                    byte_len,
-                    required_alignment: alignment,
-                });
-            }
-            ranges.push((byte_offset, byte_end, index));
-        }
-        ranges.sort_unstable_by_key(|range| (range.0, range.1));
-        for pair in ranges.windows(2) {
-            let first = pair[0];
-            let second = pair[1];
-            if first.1 > second.0 {
-                return Err(ResidentChunkError::OverlappingPatches {
-                    plane: id.clone(),
-                    first_index: first.2,
-                    second_index: second.2,
-                });
-            }
-        }
-
-        let allocation = self.allocation(&plane.handle)?;
-        for patch in patches {
-            let byte_offset = patch.element_offset * T::ELEMENT_TYPE.byte_width();
-            queue.write_buffer(
-                allocation.buffer(),
-                allocation.offset() + byte_offset as u64,
-                bytemuck::cast_slice(patch.values),
-            );
-        }
-        self.stamp = committed_stamp;
-        self.dirty_regions = dirty_regions;
-        Ok(())
+        let writes = patches
+            .iter()
+            .map(|p| PlaneWrite::new(id, p.element_offset, p.values))
+            .collect::<Vec<_>>();
+        self.publish(
+            queue,
+            expected_stamp,
+            &writes,
+            committed_stamp,
+            dirty_regions,
+        )
+        .map(|_| ())
     }
 
     pub fn raw_kernel_view(&self, id: &PlaneId) -> Result<RawKernelView, ResidentChunkError> {

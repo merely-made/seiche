@@ -47,10 +47,9 @@ impl fmt::Display for ResidentChunkError {
                 formatter,
                 "resident dirty region {region:?} does not fit chunk extent {chunk_extent:?}"
             ),
-            Self::PatchRequiresSinglePlane { plane_count } => write!(
-                formatter,
-                "single-plane resident patch cannot restamp a bundle containing {plane_count} planes"
-            ),
+            Self::WrongIdentity => formatter.write_str("plane bundle is for another chunk"),
+            Self::WrongQueue => formatter.write_str("plane publication needs its registered queue and device"),
+            Self::EmptyBundle => formatter.write_str("plane bundle is empty"),
             Self::EmptyPatchBatch { plane } => {
                 write!(formatter, "resident patch batch for plane {plane} is empty")
             },
