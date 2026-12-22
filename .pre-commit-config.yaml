@@ -21,8 +21,8 @@ repos:
         name: dependency bans
         entry: cargo deny check bans
         language: system
+        files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
         pass_filenames: false
-        always_run: true
       - id: record-resolved
         name: record resolved versions
         entry: house resolved record
@@ -30,6 +30,13 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [post-commit]
+      - id: cycles
+        name: repository cycles
+        entry: house cycles --pushed
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
       - id: push-resolved
         name: push resolved versions
         entry: house resolved push
