@@ -39,6 +39,55 @@ impl Default for NodeExclusion {
     }
 }
 
+#[cfg(feature = "engine")]
+const LANES: usize = 8;
+
+#[cfg(feature = "engine")]
+impl NodeExclusion {
+    pub(crate) fn pushes(&self, places: &[Vector]) -> Vec<Vector> {
+        let mut pushes = vec![Vector::ZERO; places.len()];
+        let mut around = Vec::new();
+        crate::near::each_cell(places, self.cutoff, |members, near| {
+            around.clear();
+            around.extend(near.iter().map(|&node| places[node as usize]));
+            for members in members.chunks(LANES) {
+                let mut at = [[0.0; LANES]; 2];
+                for (lane, &node) in members.iter().enumerate() {
+                    let place = places[node as usize];
+                    (at[0][lane], at[1][lane]) = (place.x, place.y);
+                }
+                let [x, y] = self.felt(at, &around);
+                for (lane, &node) in members.iter().enumerate() {
+                    pushes[node as usize] = Vector::new(x[lane], y[lane]);
+                }
+            }
+        });
+        pushes
+    }
+
+    fn felt(&self, [x, y]: [[f32; LANES]; 2], around: &[Vector]) -> [[f32; LANES]; 2] {
+        let cutoff2 = self.cutoff * self.cutoff;
+        let mut felt = [[0.0; LANES]; 2];
+        for other in around {
+            for lane in 0..LANES {
+                let (dx, dy) = (x[lane] - other.x, y[lane] - other.y);
+                let distance2 = dx * dx + dy * dy;
+                let distance = distance2.sqrt();
+                let floored = if distance > self.min_distance {
+                    distance
+                } else {
+                    self.min_distance
+                };
+                let push = self.strength / (floored * floored);
+                let near = distance2 > 0.0 && distance2 <= cutoff2;
+                felt[0][lane] += if near { dx / floored * push } else { 0.0 };
+                felt[1][lane] += if near { dy / floored * push } else { 0.0 };
+            }
+        }
+        felt
+    }
+}
+
 impl Force for NodeExclusion {
     #[cfg(feature = "engine")]
     fn apply(&self, ctx: &mut ForceContext<'_>, _dt: f32) {
@@ -79,28 +128,10 @@ impl Force for NodeExclusion {
             }
         }
 
-        let cutoff2 = self.cutoff * self.cutoff;
-        let mut forces = vec![Vector::ZERO; nodes.len()];
-        for i in 0..nodes.len() {
-            let pos_i = nodes[i].1;
-            let mut force_i = Vector::ZERO;
-            for j in 0..nodes.len() {
-                if j == i {
-                    continue;
-                }
-                let delta = pos_i - nodes[j].1;
-                if delta.length_squared() > cutoff2 {
-                    continue;
-                }
-                let dist = delta.length().max(self.min_distance);
-                force_i += delta / dist * (self.strength / (dist * dist));
-            }
-            forces[i] = force_i;
-        }
-
-        for (idx, (handle, _)) in nodes.iter().enumerate() {
+        let places: Vec<Vector> = nodes.iter().map(|(_, place)| *place).collect();
+        for ((handle, _), push) in nodes.iter().zip(self.pushes(&places)) {
             if let Some(body) = ctx.bodies.get_mut(*handle) {
-                body.add_force(forces[idx], true);
+                body.add_force(push, true);
             }
         }
     }

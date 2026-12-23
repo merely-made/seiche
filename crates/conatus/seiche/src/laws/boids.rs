@@ -67,20 +67,22 @@ impl Force for Boids {
         }
         let mut forces = vec![Vector::ZERO; nodes.len()];
         let sep2 = self.separation_radius * self.separation_radius;
-        for i in 0..nodes.len() {
-            let mut force = Vector::ZERO;
-            for j in 0..nodes.len() {
-                if i == j {
-                    continue;
-                }
-                let delta = nodes[i].2 - nodes[j].2;
-                let d2 = delta.length_squared();
-                if d2 < sep2 && d2 > 1e-6 {
-                    let d = d2.sqrt();
-                    force += delta / d
-                        * (self.separation * (1.0 - d / self.separation_radius) / d.max(1.0));
+        let places: Vec<Vector> = nodes.iter().map(|node| node.2).collect();
+        crate::near::each_cell(&places, self.separation_radius, |members, near| {
+            for &i in members {
+                for &j in near {
+                    let delta = places[i as usize] - places[j as usize];
+                    let d2 = delta.length_squared();
+                    if d2 < sep2 && d2 > 1e-6 {
+                        let d = d2.sqrt();
+                        forces[i as usize] += delta / d
+                            * (self.separation * (1.0 - d / self.separation_radius) / d.max(1.0));
+                    }
                 }
             }
+        });
+        for i in 0..nodes.len() {
+            let mut force = forces[i];
             if !mates[i].is_empty() {
                 let n = mates[i].len() as f32;
                 let mean_velocity = mates[i]

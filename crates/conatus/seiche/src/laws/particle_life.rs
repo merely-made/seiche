@@ -97,21 +97,21 @@ impl Force for ParticleLife {
             .map(|(key, _, _)| self.kind_of.get(key).copied().unwrap_or(0))
             .collect();
         let mut forces = vec![Vector::ZERO; nodes.len()];
-        for i in 0..nodes.len() {
-            for j in 0..nodes.len() {
-                if i == j {
-                    continue;
+        let places: Vec<Vector> = nodes.iter().map(|node| node.2).collect();
+        crate::near::each_cell(&places, self.radius, |members, near| {
+            for i in members.iter().map(|&node| node as usize) {
+                for j in near.iter().map(|&node| node as usize) {
+                    let delta = places[j] - places[i];
+                    let dist = delta.length();
+                    if dist < 1e-3 || dist >= self.radius {
+                        continue;
+                    }
+                    let f = self.response(self.rule(kinds[i], kinds[j]), dist / self.radius);
+                    forces[i] += delta / dist * (f * self.strength);
                 }
-                let delta = nodes[j].2 - nodes[i].2;
-                let dist = delta.length();
-                if dist < 1e-3 || dist >= self.radius {
-                    continue;
-                }
-                let f = self.response(self.rule(kinds[i], kinds[j]), dist / self.radius);
-                forces[i] += delta / dist * (f * self.strength);
+                forces[i] -= places[i] * self.gravity;
             }
-            forces[i] -= nodes[i].2 * self.gravity;
-        }
+        });
         for (i, (_, handle, _)) in nodes.iter().enumerate() {
             if let Some(body) = ctx.bodies.get_mut(*handle) {
                 body.add_force(forces[i], true);

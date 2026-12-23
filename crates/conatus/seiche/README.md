@@ -61,6 +61,14 @@ and `view` are private modules, so those types are reachable only as
   `set_affinity_force` / `set_anchor_force` to replace those tiers wholesale,
   `set_repulsion_solver` to install a host solver. Force swaps leave body state
   untouched, so the layout stays where it is.
+- **Reach.** `NodeExclusion`, `DegreeRepulsion`, `ParticleLife` and the
+  separation in `Boids` stop at a set distance. They find who is that near
+  through a grid of square cells (`near`, private), so a node meets only the nodes
+  of its own cell and the eight around it. A tick costs what those neighbours
+  cost, not the square of the node count. Each node adds the others up in the same
+  order as before, so positions are the same to the last bit. Timings are in
+  Graphshell's large maps plan
+  (`graphshell/design_docs/graphshell_docs/implementation_strategy/2026-12-23_large_maps_plan.md`).
 - **Stepping.** `tick(dt)` applies every force, steps the world, then steps the
   fluid and its coupling. `is_at_rest` and `wants_continuous_tick` answer
   whether the tick can be suspended.
@@ -113,7 +121,7 @@ compile Burn.
 
 ## Dependencies
 
-rapier2d 0.33, petgraph 0.8, numen, euclid, tracing, with Burn and Burn-WGPU as
+rapier2d 0.36, petgraph 0.8, numen, euclid, tracing, with Burn and Burn-WGPU as
 optional tensor-law backends.
 
 ## License

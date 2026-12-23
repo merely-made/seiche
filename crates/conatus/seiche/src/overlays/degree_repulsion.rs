@@ -58,23 +58,19 @@ impl Force for DegreeRepulsion {
         };
         let radius2 = self.radius * self.radius;
         let mut forces = vec![Vector::ZERO; nodes.len()];
-        for i in 0..nodes.len() {
-            let weight = weights[i];
-            if weight <= 0.0 {
-                continue;
-            }
-            for j in 0..nodes.len() {
-                if i == j {
-                    continue;
+        let places: Vec<Vector> = nodes.iter().map(|node| node.2).collect();
+        crate::near::each_cell(&places, self.radius, |members, near| {
+            for j in members.iter().map(|&node| node as usize) {
+                for i in near.iter().map(|&node| node as usize) {
+                    let delta = places[j] - places[i];
+                    if i == j || weights[i] <= 0.0 || delta.length_squared() > radius2 {
+                        continue;
+                    }
+                    let dist = delta.length().max(self.min_distance);
+                    forces[j] += delta / dist * (self.strength * weights[i] / dist);
                 }
-                let delta = nodes[j].2 - nodes[i].2;
-                if delta.length_squared() > radius2 {
-                    continue;
-                }
-                let dist = delta.length().max(self.min_distance);
-                forces[j] += delta / dist * (self.strength * weight / dist);
             }
-        }
+        });
         for (i, (_, handle, _)) in nodes.iter().enumerate() {
             if let Some(body) = ctx.bodies.get_mut(*handle) {
                 body.add_force(forces[i], true);

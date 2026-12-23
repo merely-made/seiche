@@ -389,6 +389,33 @@ fn seeded_overlap_separates_under_physics() {
 }
 
 #[test]
+fn node_exclusion_adds_up_exactly_what_comparing_every_pair_does() {
+    let law = NodeExclusion::default();
+    let places: Vec<Vector> = (0..900)
+        .map(|node| {
+            let (angle, radius) = (node as f32 * 2.399_963, 90.0 * (node as f32).sqrt());
+            let near = Vector::new(3.0, -2.0) * (node % 7) as f32;
+            Vector::new(radius * angle.cos(), radius * angle.sin()) + near
+        })
+        .chain([Vector::ZERO, Vector::ZERO, Vector::new(1_000.0, 0.0)])
+        .collect();
+    let every_pair = |node: usize| {
+        let mut felt = Vector::ZERO;
+        for other in (0..places.len()).filter(|other| *other != node) {
+            let delta = places[node] - places[other];
+            if delta.length() <= law.cutoff {
+                let distance = delta.length().max(law.min_distance);
+                felt += delta / distance * (law.strength / (distance * distance));
+            }
+        }
+        felt
+    };
+    for (node, push) in law.pushes(&places).into_iter().enumerate() {
+        assert_eq!(push, every_pair(node), "{node}");
+    }
+}
+
+#[test]
 fn node_exclusion_scales_to_many_nodes() {
     let mut sim = Simulation::new();
     let mut nodes = Nodes::default();

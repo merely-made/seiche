@@ -47,6 +47,9 @@ pub use grouped::{Grouped};
 pub use spec::{DynamicsSpec, SpecCatalog, SpecError};
 pub use weighted::Weighted;
 
+#[cfg(feature = "engine")]
+mod near;
+
 pub mod forces;
 pub use forces::{Boundary, EdgeSpring, NodeExclusion};
 
