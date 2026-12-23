@@ -1,72 +1,53 @@
 # Seiche
 
-Seiche is the family's spatial runtime. It holds bodies and their collisions,
-voxel chunks and site stores, the sparse-brick presentation ABI, fields and
-their algebra, the force integration that turns fields and laws into motion,
-and the plain render data (device, camera, light block) its consumers share. A host feeds
-it node keys, positions and a device; Seiche integrates. Nothing here depends
-on a graph kernel, a canvas or a renderer of its own.
+Seiche is the experimental spatial runtime of the Merely stack: 2D and 3D
+rigid-body integration, voxel chunks and deviation-brick site stores, sparse
+WGSL brick traversal, scalar and vector fields, and plain GPU camera/light
+data. A host supplies node keys, positions, and a `wgpu` device; nothing here
+depends on a graph kernel, GUI canvas, or 2D renderer.
 
-## Crates
+## Workspace
 
-| Path | Package | What it is |
-|---|---|---|
-| `crates/conatus/numen` | `numen` | Field truth and evaluation: scalar and vector fields, couplings, edge paths, the registry and projection; opt-in Rhai authoring and Burn lowering |
-| `crates/conatus/seiche` | `seiche` | Force integration on Rapier 2D: built-in layout forces, tensorized repulsion, field couplings, scenes, fluid, the dynamics spec; optional actor thread and lagged GPU evaluator |
-| `crates/conatus/seiche-model` | `seiche-model` | The rapier-free model of seiche (node keys, colliders, scene specs, roles, the field clock, the layout view); `seiche` re-exports it under its old paths |
-| `crates/conatus/conatus` | `conatus` | Host-neutral 3D body, collision, joint, query and fixed-step runtime on Rapier 3D, and the opt-in device-resident lane on CubeCL |
-| `crates/conatus/nisus` | `nisus` | Generic revisioned voxel chunk and edit mechanics, and the site store of deviation bricks |
-| `crates/conatus/modulus` | `modulus` | The sparse-brick presentation ABI and WGSL voxel traversal, for terrain and content grids |
-| `crates/conatus/tenant` | `tenant` | Plain render data (host device, camera, light block and its GPU form) |
+| Path | Package | Role |
+| --- | --- | --- |
+| `crates/conatus/numen` | `numen` | Scalar and vector fields, couplings, edge paths, registry, and projection; opt-in Rhai authoring and Burn lowering |
+| `crates/conatus/seiche` | `seiche` | Rapier 2D force integration (`enhanced-determinism`): layout forces, tensorized repulsion, field couplings, fluid, optional actor thread and GPU evaluator |
+| `crates/conatus/seiche-model` | `seiche-model` | Rapier-free model types (node keys, colliders, scene specs, roles, field clock, layout view), re-exported by `seiche` |
+| `crates/conatus/conatus` | `conatus` | Host-neutral Rapier 3D body, collision, joint, query, and fixed-step runtime (`enhanced-determinism`), plus opt-in CubeCL lane |
+| `crates/conatus/nisus` | `nisus` | Revisioned voxel chunk/edit mechanics and deviation-brick site store |
+| `crates/conatus/modulus` | `modulus` | Sparse-brick presentation ABI and WGSL voxel traversal for terrain and content grids |
+| `crates/conatus/tenant` | `tenant` | Plain shared render data (host `wgpu` device, camera, and light block) |
 
-`crates/conatus/README.md` gives the dependency direction. Every package keeps
-the name it had in Mere. `numen` and `seiche` keep their declared dynamics
-rules and their determinism bits: Rapier's `enhanced-determinism` in `seiche`
-and `conatus`, and the state witness the binding replay records, which
-`seiche` takes as a dev dependency from Eidetic.
+Dependency direction across the seven crates is documented in
+[`crates/conatus/README.md`](crates/conatus/README.md), and active plans live
+in [`design_docs/DOC_README.md`](design_docs/DOC_README.md).
 
-## Where it came from
+## Where it sits
 
-The seven crates and `crates/conatus/README.md` were split out of
-[Mere](https://github.com/merely-made/mere) at `4fa1686da` with their history
-(`git filter-repo` on their paths, which stay as they were in Mere), under
-Mere's engine split plan
-(`design_docs/mere_docs/implementation_strategy/2026-11-07_engine_split_plan.md`,
-phase P2): D5 moved the spatial runtime and only the runtime (the projection
-crates that consume the workspace kernel stay with the host), D6 named the
-repository after the published crate, and D12 moved `state-witness` and
-`mere-framing` to Eidetic so Seiche has no edge back into Mere. History from
-before the crates reached Mere (2026-07-23) is in their former repositories.
+Split out of [Mere](https://github.com/merely-made/mere) on 2026-11-07 with git
+history preserved (`state-witness` moved to
+[Eidetic](https://github.com/merely-made/eidetic) so Seiche keeps zero edges
+back into Mere). Consumed via git on `main` by
+[Isocosm](https://github.com/merely-made/isocosm) (`conatus`, `modulus`,
+`nisus`, `tenant`), [Emblem](https://github.com/merely-made/emblem)'s
+`pictograph`, [Graphshell](https://github.com/merely-made/graphshell),
+`merelyllc.com`, Cleromancy, Knot Editor, and Retinue's `signalman-desktop`.
 
-The conatus engine plan and the conatus and Nexus alignment brief moved here
-with the crates (engine split D25) and live in `design_docs/seiche_docs/`; the
-dynamics grammar plan and the physics catalog plan stay in Mere's
-`design_docs/`. See `design_docs/DOC_README.md`.
-
-## Consumers
-
-- **Isocosm.** Eponym and Mesocosm take `conatus`, `modulus`, `nisus` and
-  `tenant` (plain data; both draw bodies through Isometer's shared body
-  pass), Isometer's lens takes `conatus` and `modulus`, and the
-  parry-ground probe takes `conatus`. Each names
-  `https://github.com/merely-made/seiche.git` with `branch = "main"` in place
-  of `mere.git`, and its lock records the revision.
-- **Mere's canvas.** `pictograph` takes `numen` and `seiche` (and `seiche/gpu`
-  under its `gpu` feature), and `graph-kernel` takes `numen`. Mere's root rows
-  for these crates name `seiche.git` with `branch = "main"`, and the
-  physics-in-dev opt-level table stays in Mere's root, since a profile applies
-  only from the building workspace.
-- **mer3ly.** `repo-graph` takes `seiche` and moves its row to `seiche.git` in
-  the same relock that moves its `mere.git` revision past Mere's repin, so the
-  graph holds one `seiche`.
-- Cleromancy, Knot and Murm's signalman-desktop take `seiche` the same way.
-
-## Building
+## Build and check
 
 ```sh
 cargo check --workspace --all-targets
 cargo test --workspace
 ```
 
-The toolchain is pinned in `rust-toolchain.toml`. Licensing is MPL-2.0; see
-`LICENSE` and `LICENSES.md`.
+Builds on stable Rust (`rust-toolchain.toml`, MSRV 1.97.1). `Cargo.lock` is
+untracked (`house resolved show <commit>`); enable commit hooks with
+`prek install` and run `prek run --all-files`.
+
+## License
+
+MPL-2.0 ([`LICENSE`](LICENSE) and [`LICENSES.md`](LICENSES.md)).
+
+---
+
+*This readme is periodically refreshed with an automated workflow. I edit as needed but take it with a grain of salt!*
