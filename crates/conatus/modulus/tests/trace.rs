@@ -75,17 +75,26 @@ fn air_a_miss_and_the_far_cut_are_clear() {
 
 #[test]
 fn a_walk_past_its_budget_is_exhausted_not_clear() {
-    let map = map(&[[0, 0, 0], [200, 0, 0]], [201, 1, 1], |[x, ..]| {
+    let near = map(&[[0, 0, 0], [200, 0, 0]], [201, 1, 1], |[x, ..]| {
         u8::from(x >= 1_600) * 3
     });
+    let bridged = hit(near.trace([-10.0, 4.5, 4.5], [1.0, 0.0, 0.0], 5_000.0));
     assert_eq!(
-        map.trace([-10.0, 4.5, 4.5], [1.0, 0.0, 0.0], 5_000.0),
+        (bridged.voxel, bridged.normal),
+        ([1_600, 4, 4], [-1.0, 0.0, 0.0]),
+        "hierarchical empty-brick skipping crosses 200 empty bricks without exhausting"
+    );
+    let huge = map(&[[0, 0, 0], [2_047, 0, 0]], [2_048, 1, 1], |[x, ..]| {
+        u8::from(x >= 16_380) * 3
+    });
+    assert_eq!(
+        huge.trace([-10.0, 4.5, 4.5], [1.0, 0.0, 0.0], 20_000.0),
         BrickTrace::Exhausted
     );
-    let found = hit(map.trace([1_000.5, 4.5, 4.5], [1.0, 0.0, 0.0], 5_000.0));
+    let found = hit(huge.trace([16_000.5, 4.5, 4.5], [1.0, 0.0, 0.0], 20_000.0));
     assert_eq!(
         (found.voxel, found.normal),
-        ([1_600, 4, 4], [-1.0, 0.0, 0.0])
+        ([16_380, 4, 4], [-1.0, 0.0, 0.0])
     );
 }
 

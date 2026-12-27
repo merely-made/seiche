@@ -309,6 +309,14 @@ impl ContentMap {
         (y < height).then(|| self.atlas[((at[2] * height + y) * width + at[0]) as usize])
     }
 
+    pub(crate) fn texel_at(&self, at: [u32; 3]) -> Option<u8> {
+        self.texel(at)
+    }
+
+    pub(crate) fn pointer_in_pool(&self, at: [u32; 3]) -> u32 {
+        self.pool_index(at).map_or(0, |i| self.pointers[i])
+    }
+
     fn pool_index(&self, at: [u32; 3]) -> Option<usize> {
         let [w, h, d] = self.pool;
         (at[0] < w && at[1] < h && at[2] < d).then(|| ((at[2] * h + at[1]) * w + at[0]) as usize)

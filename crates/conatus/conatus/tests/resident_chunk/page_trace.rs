@@ -33,13 +33,13 @@ fn packed_materials_and_missing_coverage_match_the_device_walk() {
     });
     let output = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
-        size: 80,
+        size: 96,
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
     });
     let read = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
-        size: 80,
+        size: 96,
         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
@@ -48,8 +48,13 @@ fn packed_materials_and_missing_coverage_match_the_device_walk() {
 @group(0) @binding(1) var<storage,read_write> result:array<vec4<u32>>;
 @compute @workgroup_size(1) fn test_trace(@builtin(global_invocation_id) gid:vec3<u32>){
     let space=BrickTraceSpace(vec4(0.0),vec4(1u,1u,5u,0u),vec4(0u,0u,0u,7u),vec4(0u,0u,0u,1u));
-    let h=brick_walk(space,7,20.,vec3(0.5,0.5,f32(gid.x*8u)+0.5),vec3(1.,0.,0.));
-    result[gid.x]=vec4(h.status,h.hit.material,u32(h.voxel.x),h.placement);
+    if (gid.x < 5u) {
+        let h=brick_walk(space,7,20.,vec3(0.5,0.5,f32(gid.x*8u)+0.5),vec3(1.,0.,0.));
+        result[gid.x]=vec4(h.status,h.hit.material,u32(h.voxel.x),h.placement);
+    } else {
+        let h=brick_walk_skip(space,7,229u,60.,vec3(3.5,3.5,0.5),vec3(0.05,0.02,1.0));
+        result[gid.x]=vec4(h.status,h.hit.material,u32(h.voxel.z),h.placement);
+    }
 }
 "#;
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -84,9 +89,9 @@ fn packed_materials_and_missing_coverage_match_the_device_walk() {
         let mut pass = encoder.begin_compute_pass(&Default::default());
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &group, &[]);
-        pass.dispatch_workgroups(5, 1, 1);
+        pass.dispatch_workgroups(6, 1, 1);
     }
-    encoder.copy_buffer_to_buffer(&output, 0, &read, 0, 80);
+    encoder.copy_buffer_to_buffer(&output, 0, &read, 0, 96);
     let index = queue.submit([encoder.finish()]);
     read.slice(..)
         .map_async(wgpu::MapMode::Read, |result| result.unwrap());
@@ -98,7 +103,7 @@ fn packed_materials_and_missing_coverage_match_the_device_walk() {
         .unwrap();
     let bytes = read.slice(..).get_mapped_range().unwrap();
     let results: &[[u32; 4]] = bytemuck::cast_slice(&bytes);
-    for (row, actual) in results.iter().enumerate() {
+    for (row, actual) in results[..5].iter().enumerate() {
         let pick = pages.trace(
             &pages.space([0; 3], 7),
             [0.5, 0.5, (row * 8) as f32 + 0.5],
@@ -116,6 +121,21 @@ fn packed_materials_and_missing_coverage_match_the_device_walk() {
         };
         assert_eq!(*actual, expected);
     }
+    let oblique_skip = pages.trace_skip(
+        &pages.space([0; 3], 7),
+        [3.5, 3.5, 0.5],
+        [0.05, 0.02, 1.0],
+        60.,
+        7,
+        229,
+    );
+    let expected_skip = match oblique_skip.trace {
+        Trace::Resolved(BrickTrace::Hit(hit)) => {
+            [1, u32::from(hit.material), hit.voxel[2] as u32, 7]
+        },
+        other => panic!("expected oblique skip hit, got {other:?}"),
+    };
+    assert_eq!(results[5], expected_skip);
     println!(
         "device={:?} directory_and_payload={} returned={}",
         setup.backend,

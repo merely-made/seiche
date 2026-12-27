@@ -2,8 +2,8 @@
 
 The portable spatial-physics family: fields and their forces for canvases,
 plus the shared spatial runtime the games wing consumes. This directory is
-not itself a crate; the crates below are separate members of mere's
-workspace.
+not itself a crate; the crates below are workspace members of this repository,
+cut from Mere on 2026-11-07 under the engine split plan (P2).
 
 | Crate | Contents | Depends on |
 |---|---|---|
@@ -12,14 +12,14 @@ workspace.
 | [`seiche-model`](seiche-model) | The rapier-free model of seiche: `NodeKey`, `NodeCollider` and `NodeMaterial`, scene specs, arrangement roles, `FieldClock`, `EdgeTopology`, the fluid data and the position-only `LayoutView` and `LayoutSnapshot`. `seiche` re-exports all of it under its old paths. Split out 2026-11-07 (Graphshell host plan T7, the lazy physics Worker). | petgraph, euclid, optional serde |
 | [`conatus`](conatus) | Host-neutral 3D body, collision, query, and fixed-step runtime, with impulse joints (`JointDesc`: fixed, hinge, ball), voxel shapes inserted once and shared by `ShapeId`, and explicit `MassProperties`. Its opt-in `resident` module owns `ResidentChunk`, CubeCL allocation, and the device-resident spatial lane. | nisus, rapier3d, serde, optional burn + wgpu + cubecl |
 | [`nisus`](nisus) | Generic revisioned voxel chunk and edit mechanics — the *nisus formativus*, the striving by which the world's matter takes and re-takes shape; consumed by Mesocosm's `GroundVoxelProfile` as the disposable view beside its record; and `SiteStore`, a site's deviation bricks over a baseline the product derives, contents deduplicated by SHA-256 address, with a revision log each consumer reads at its own cadence. Renamed from `conatus-voxel` and claimed on crates.io 2026-08-28. | serde, sha2, postcard |
-| [`modulus`](modulus) | Product-neutral sparse-brick presentation ABI: deterministic `BrickMap`, `BrickTraceSpace` (with a pointer base), the camera-neutral `BRICK_DDA_WGSL`, a capacity-fixed retargeting mode, and `ContentMap`, content grids in atlas rows above terrain's with their pointer grids paged in a shared pool. Camera, appearance, and composition stay in product lenses. | bytemuck |
+| [`modulus`](modulus) | Product-neutral sparse-brick presentation ABI: deterministic `BrickMap`, `BrickTraceSpace` (with a pointer base), classed `pages` (`Encoding::{Missing, Empty, Uniform, Packed, Dense}`, `Directory`, `PAGE_DDA_WGSL`), hierarchical brick and `2x2x2`-octant occupancy-mask traversal (`BRICK_DDA_WGSL`) with material-filter continuation, a capacity-fixed retargeting mode, and `ContentMap`, content grids in atlas rows above terrain's with their pointer grids paged in a shared pool. Camera, appearance, and composition stay in product lenses. | bytemuck |
 | [`tenant`](tenant) | The stack's plain render data: `HostDevice`, `Camera`, and `LightBlock` with its GPU form (`packed`, `LIGHT_BLOCK_WGSL`). The lit body wrapper over the kiss3d fork left with the hunk seams plan's S5b (Isocosm cases 1313, 1314). | wgpu |
 
 `modulus` is the sixth member, landed from the `codex/conatus-brick-lift`
 branch on 2026-09-02. Renamed from `conatus-brick` and claimed on crates.io
 2026-08-28 (the classical architect's base unit of measure, and the layout
 math is literally modular arithmetic), it is the shared sparse-brick
-presentation ABI, which Mesocosm and Paredros already consume by pinned rev.
+presentation ABI, which Isocosm, Mesocosm, and Eponym consume from `main`.
 
 The resident lane is the explicit-regime half of the spatial compute
 plan (`design_docs/archive_docs/2026-10-06_completed_plans/2026-08-13_spatial_compute_plan.md`):
@@ -49,7 +49,8 @@ The name: a conatus is the instantaneous striving that, integrated over time,
 becomes motion. Definition, evaluation, integration.
 
 Merged from three sibling repos on 2026-07-21 with histories preserved, absorbed
-into mere's workspace on 2026-07-23.
+into mere's workspace on 2026-07-23, and cut into Seiche on 2026-11-07 at Mere
+revision `4fa1686da`.
 
 Background:
 [`design_docs/mere_docs/technical_architecture/2026-05-30_field_system_extraction.md`](https://github.com/merely-made/mere/blob/main/design_docs/mere_docs/technical_architecture/2026-05-30_field_system_extraction.md) (in Mere).

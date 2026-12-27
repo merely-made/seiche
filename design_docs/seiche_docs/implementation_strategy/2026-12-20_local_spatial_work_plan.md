@@ -1,6 +1,6 @@
 # Local spatial work for a large editable world
 
-**Status:** 2026-12-21, in progress. This is the Seiche side of the games work.
+**Status:** 2026-12-27, in progress. This is the Seiche side of the games work.
 The [Conatus engine plan](2026-10-28_conatus_engine_plan.md) sets authority
 and adoption rules. [Hunk seams](2026-12-08_hunk_seams_plan.md) S1–S5 are
 built foundations, not the end state.
@@ -241,11 +241,19 @@ unusable fragments and outstanding readers. Refuse or report missing bytes
 before a partial page can displace a working generation.
 
 Return first hit, material, face, distance and local cell, or distinguish
-clear, missing coverage and walk exhaustion. A renderer may draw a coarser
-parent while waiting. A pick that depends on unresolved cells cannot infer
-a legal target. Propagate the selected page generation and placement into
-the product's depth and pick result. [Tenant](../../../crates/conatus/tenant/src/lib.rs)
-shares the light description, not the decision to reveal a hidden subject.
+clear, missing coverage and walk exhaustion. Advance across missing and
+empty 8³ bricks to the next brick face in one macro-step, resolve uniform
+bricks without cell iteration, and carry a 64-bit `4×4×4` (`2×2×2`-cell
+octant) occupancy bitmask on mixed bricks (`Packed` and `Dense`) so empty
+sub-bricks skip before individual cell steps. Support a skipped-material
+parameter on the shared walk so optical water and translucent media can
+record a surface hit and continue to the bed or submerged geometry in a
+second walk with identical tie order (`X` before `Y` before `Z`). A
+renderer may draw a coarser parent while waiting. A pick that depends on
+unresolved cells cannot infer a legal target. Propagate the selected page
+generation and placement into the product's depth and pick result.
+[Tenant](../../../crates/conatus/tenant/src/lib.rs) shares the light
+description, not the decision to reveal a hidden subject.
 
 **Done when:** compare every representation with dense and test both walks
 on the same data, including an origin inside matter, edge and corner ties,
@@ -259,6 +267,17 @@ A packed result must justify itself after address decoding and publication.
 
 ## Findings
 
+- 2026-12-27. Audit of built capabilities and traversal bottlenecks:
+  [pages](../../../crates/conatus/modulus/src/pages.rs) (`PAGE_DDA_WGSL`,
+  `Directory`) and [PagedView](../../../crates/conatus/conatus/src/resident/chunk/pages.rs)
+  were built and verified in Seiche, while Isometer's shipping tracer and
+  body march still bound `texture_3d<u32>` via `BRICK_DDA_WGSL`. Both
+  [brick_dda.wgsl](../../../crates/conatus/modulus/src/brick_dda.wgsl) and
+  [trace.rs](../../../crates/conatus/modulus/src/trace.rs) stepped one single
+  voxel per iteration up to 1,024 iterations even across empty 8³ bricks,
+  creating a 1,024-cell grazing-ray cliff. Hierarchical brick macro-stepping
+  and 64-bit `2×2×2`-octant occupancy skipping remove single-cell empty walks
+  across both `PAGE_DDA_WGSL` and `BRICK_DDA_WGSL`.
 - 2026-12-21. The publisher originally replaced and staged a complete
   plane even for a single word. [PlaneBundle](../../../crates/conatus/conatus/src/resident/chunk/bundle.rs)
   now groups writes by touched page, including ranges crossing a boundary,

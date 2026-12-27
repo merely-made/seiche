@@ -1,4 +1,7 @@
-use crate::{BrickTrace, BrickTraceSpace, trace::checked_walk};
+use crate::{
+    BrickTrace, BrickTraceSpace,
+    trace::{Probe, checked_walk_probe},
+};
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
@@ -36,6 +39,26 @@ struct Plan {
     cost: PageCost,
     colors: Vec<u8>,
     bits: u32,
+    has_mask64: bool,
+    oct8_mask: u8,
+    oct64_mask: u64,
+}
+
+fn occupancy_masks(values: &Cells) -> (u8, u64) {
+    let mut oct8 = 0u8;
+    let mut oct64 = 0u64;
+    for (i, &v) in values.iter().enumerate() {
+        if v != 0 {
+            let x = i % 8;
+            let z = (i / 8) % 8;
+            let y = i / 64;
+            let b8 = ((y / 4) * 2 + (z / 4)) * 2 + (x / 4);
+            let b64 = ((y / 2) * 4 + (z / 2)) * 4 + (x / 2);
+            oct8 |= 1u8 << b8;
+            oct64 |= 1u64 << b64;
+        }
+    }
+    (oct8, oct64)
 }
 
 fn plan(cells: Option<&Cells>, alignment: u32) -> Result<Plan, PageError> {
@@ -44,6 +67,9 @@ fn plan(cells: Option<&Cells>, alignment: u32) -> Result<Plan, PageError> {
     }
     let mut colors = Vec::new();
     let mut bits = 0;
+    let mut has_mask64 = false;
+    let mut oct8_mask = 0u8;
+    let mut oct64_mask = 0u64;
     let aligned = |bytes: u32| bytes.next_multiple_of(alignment);
     let (encoding, size) = match cells {
         None => (Encoding::Missing, 0),
@@ -59,11 +85,18 @@ fn plan(cells: Option<&Cells>, alignment: u32) -> Result<Plan, PageError> {
             }
             match colors.len() {
                 1 if colors[0] == 0 => (Encoding::Empty, 0),
-                1 => (Encoding::Uniform, 0),
+                1 => {
+                    oct8_mask = 0xFF;
+                    oct64_mask = u64::MAX;
+                    (Encoding::Uniform, 0)
+                },
                 count => {
+                    (oct8_mask, oct64_mask) = occupancy_masks(values);
                     bits = (count as u32).next_power_of_two().ilog2();
-                    let packed = (count as u32).next_multiple_of(4) + bits * 64;
+                    let mask_bytes = if colors[0] == 0 { 8 } else { 0 };
+                    let packed = mask_bytes + (count as u32).next_multiple_of(4) + bits * 64;
                     if aligned(packed) < 512 {
+                        has_mask64 = colors[0] == 0;
                         (Encoding::Packed, packed)
                     } else {
                         (Encoding::Dense, 512)
@@ -81,6 +114,9 @@ fn plan(cells: Option<&Cells>, alignment: u32) -> Result<Plan, PageError> {
         },
         colors,
         bits,
+        has_mask64,
+        oct8_mask,
+        oct64_mask,
     })
 }
 
@@ -202,7 +238,7 @@ impl Directory {
             let p = plan(brick, alignment)?;
             let entry = index * 4;
             words[entry] = generation;
-            words[entry + 1] = p.cost.encoding as u32;
+            words[entry + 1] = (p.cost.encoding as u32) | (u32::from(p.oct8_mask) << 8);
             words[entry + 2] = cursor as u32;
             if let Some(cells) = brick {
                 match p.cost.encoding {
@@ -213,13 +249,20 @@ impl Directory {
                         }
                     },
                     Encoding::Packed => {
+                        let mut palette_base = cursor;
+                        if p.has_mask64 {
+                            words[cursor] = p.oct64_mask as u32;
+                            words[cursor + 1] = (p.oct64_mask >> 32) as u32;
+                            palette_base += 2;
+                        }
                         let mut ids = [0u32; 256];
                         for (i, &color) in p.colors.iter().enumerate() {
                             ids[color as usize] = i as u32;
-                            words[cursor + i / 4] |= u32::from(color) << ((i % 4) * 8);
+                            words[palette_base + i / 4] |= u32::from(color) << ((i % 4) * 8);
                         }
-                        words[entry + 3] = p.bits | ((p.colors.len() as u32) << 8);
-                        let planes = cursor + p.colors.len().div_ceil(4);
+                        let mask_flag = if p.has_mask64 { 1u32 << 16 } else { 0 };
+                        words[entry + 3] = p.bits | ((p.colors.len() as u32) << 8) | mask_flag;
+                        let planes = palette_base + p.colors.len().div_ceil(4);
                         for (i, &cell) in cells.iter().enumerate() {
                             let id = ids[cell as usize];
                             for bit in 0..p.bits as usize {
@@ -304,39 +347,101 @@ impl Pages {
             pointer_base: [0, 0, 0, self.generation],
         }
     }
+    pub fn extent(&self) -> [u32; 3] {
+        self.extent
+    }
     pub fn sample(&self, local: [u32; 3]) -> Option<u8> {
+        match self.probe(local, 0) {
+            Probe::Solid(m) => Some(m),
+            Probe::Empty(_) => Some(0),
+            Probe::Missing => None,
+        }
+    }
+    fn probe(&self, local: [u32; 3], skip_material: u8) -> Probe {
         let [x, y, z] = local;
         let [sx, sy, sz] = self.extent;
         if x / 8 >= sx || y / 8 >= sy || z / 8 >= sz {
-            return Some(0);
+            return Probe::Empty(8);
         }
         let entry = ((y / 8 * sz + z / 8) * sx + x / 8) as usize * 4;
-        let [generation, kind, offset, data] = self.words[entry..entry + 4].try_into().ok()?;
+        let Some(&[generation, kind_word, offset, data]): Option<&[u32; 4]> =
+            self.words.get(entry..entry + 4).and_then(|s| s.try_into().ok())
+        else {
+            return Probe::Missing;
+        };
         if generation != self.generation {
-            return None;
+            return Probe::Missing;
         }
-        let i = ((y % 8 * 8 + z % 8) * 8 + x % 8) as usize;
-        let offset = offset as usize;
-        let byte = |k: usize| {
+        let kind = kind_word & 255;
+        let oct8_mask = ((kind_word >> 8) & 255) as u8;
+        match kind {
+            1 => return Probe::Empty(8),
+            2 => {
+                let m = data as u8;
+                return if m == 0 || (skip_material != 0 && m == skip_material) {
+                    Probe::Empty(8)
+                } else {
+                    Probe::Solid(m)
+                };
+            },
+            3 | 4 => {},
+            _ => return Probe::Missing,
+        }
+        let wx = x % 8;
+        let wy = y % 8;
+        let wz = z % 8;
+        let oct8 = ((wy / 4) * 2 + (wz / 4)) * 2 + (wx / 4);
+        if oct8_mask != 0 && ((oct8_mask >> oct8) & 1) == 0 {
+            return Probe::Empty(4);
+        }
+        let i = ((wy * 8 + wz) * 8 + wx) as usize;
+        let mut palette_base = offset as usize;
+        let byte = |base: usize, k: usize| {
             self.words
-                .get(offset + k / 4)
+                .get(base + k / 4)
                 .map(|word| (word >> ((k % 4) * 8)) as u8)
         };
-        match kind {
-            1 => Some(0),
-            2 => Some(data as u8),
-            3 => {
-                let count = (data >> 8) as usize;
-                let base = offset + count.div_ceil(4);
-                let mut id = 0;
-                for bit in 0..(data & 255) as usize {
-                    id |= (((self.words.get(base + bit * 16 + i / 32)? >> (i % 32)) & 1) as usize)
-                        << bit;
+        let found = if kind == 3 {
+            let has_mask64 = (data & (1 << 16)) != 0;
+            if has_mask64 {
+                let Some(&lo) = self.words.get(palette_base) else {
+                    return Probe::Missing;
+                };
+                let Some(&hi) = self.words.get(palette_base + 1) else {
+                    return Probe::Missing;
+                };
+                let oct64 = ((wy / 2) * 4 + (wz / 2)) * 4 + (wx / 2);
+                let mask_word = if oct64 < 32 { lo } else { hi };
+                if ((mask_word >> (oct64 % 32)) & 1) == 0 {
+                    return Probe::Empty(2);
                 }
-                if id < count { byte(id) } else { None }
-            },
-            4 => byte(i),
-            _ => None,
+                palette_base += 2;
+            }
+            let count = ((data >> 8) & 255) as usize;
+            let bits = (data & 255) as usize;
+            if !(2..=64).contains(&count) || bits > 6 {
+                return Probe::Missing;
+            }
+            let planes = palette_base + count.div_ceil(4);
+            let mut id = 0usize;
+            for bit in 0..bits {
+                let Some(&word) = self.words.get(planes + bit * 16 + i / 32) else {
+                    return Probe::Missing;
+                };
+                id |= (((word >> (i % 32)) & 1) as usize) << bit;
+            }
+            if id < count {
+                byte(palette_base, id)
+            } else {
+                None
+            }
+        } else {
+            byte(palette_base, i)
+        };
+        match found {
+            Some(m) if m == 0 || (skip_material != 0 && m == skip_material) => Probe::Empty(1),
+            Some(m) => Probe::Solid(m),
+            None => Probe::Missing,
         }
     }
     pub fn trace(
@@ -347,20 +452,28 @@ impl Pages {
         far: f32,
         cut_y: i32,
     ) -> Pick {
+        self.trace_skip(space, eye, direction, far, cut_y, 0)
+    }
+    pub fn trace_skip(
+        &self,
+        space: &BrickTraceSpace,
+        eye: [f32; 3],
+        direction: [f32; 3],
+        far: f32,
+        cut_y: i32,
+        skip_material: u8,
+    ) -> Pick {
         let generation = space.pointer_base[3];
         let trace = if generation != self.generation || space.pointer_extent[..3] != self.extent {
             Trace::Stale
         } else {
-            match checked_walk(space, eye, direction, far, |voxel| {
-                if voxel[1] > cut_y {
-                    return Some(0);
-                }
+            match checked_walk_probe(space, eye, direction, far, cut_y, |voxel| {
                 let local: [i32; 3] =
                     std::array::from_fn(|axis| voxel[axis] - space.world_min[axis] as i32);
                 if local.iter().any(|v| *v < 0) {
-                    return Some(0);
+                    return Probe::Empty(8);
                 }
-                self.sample(local.map(|v| v as u32))
+                self.probe(local.map(|v| v as u32), skip_material)
             }) {
                 Ok(trace) => Trace::Resolved(trace),
                 Err(at) => Trace::Missing(at),
