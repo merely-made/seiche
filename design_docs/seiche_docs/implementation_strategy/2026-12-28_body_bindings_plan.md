@@ -235,6 +235,12 @@ product runs goes through it; the loose pieces are that path today
 
 ## Follow-ons, not in B1
 
+- **Reporting a hit.** Isocosm's creatures join its loose pieces in the solver
+  after B2, and need to know how hard two bodies met. The contract for
+  `StepUpdate::impacts` and `BodyWorld::set_pair_response`, and a fall that
+  goes through voxel ground, are F2 of
+  `isocosm/design_docs/2026-12-28_falling_debris_plan.md`. It is built here,
+  after or beside B1, and asks nothing of the table.
 - **Keeping the table across a world change.** `transfer_group` moves a keyed
   group between worlds and mints new ids, so the old table then reports
   `LostBody`; `change_frame` moves every body and leaves the accepted poses
