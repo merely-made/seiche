@@ -1,5 +1,12 @@
 schema = 1
 
+[decisions."body-bindings D1"]
+title = "build the binding module (2026-12-28)"
+source = "design_docs/seiche_docs/implementation_strategy/2026-12-28_body_bindings_plan.md"
+area = "Stack and engine"
+summary = "The body binding module is approved to build in Conatus, then adopted by Isocosm's shared tactile adapter."
+draws_on = ["isocosm:346", "isocosm:348", "isocosm:349", "isocosm:350", "isocosm:351", "isocosm:352"]
+
 [decisions."hunk-seams D1"]
 title = "the names (2026-12-08)"
 source = "design_docs/seiche_docs/implementation_strategy/2026-12-08_hunk_seams_plan.md"

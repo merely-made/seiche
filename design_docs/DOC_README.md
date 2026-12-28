@@ -23,6 +23,7 @@ It describes `crates/conatus/`: `numen`, `seiche`, `seiche-model`, `conatus`,
 ### seiche_docs/implementation_strategy/
 
 - [conatus_engine_plan](seiche_docs/implementation_strategy/2026-10-28_conatus_engine_plan.md) — **in progress, 2026-12-21**: Conatus runtime, body bindings, source stamps, resident views and backend conditions. Tenant is plain data.
+- [body_bindings_plan](seiche_docs/implementation_strategy/2026-12-28_body_bindings_plan.md) — **plan, 2026-12-28; approved to build, nothing built**: one module in `conatus` keeping a product's key against each of its bodies (the engine plan's BB, Isocosm's BO13).
 - [local_spatial_work_plan](seiche_docs/implementation_strategy/2026-12-20_local_spatial_work_plan.md) — **in progress, 2026-12-27**: shared spatial roots, retained contact neighbourhoods, resident plane bundles, page costs, and hierarchical brick + `2x2x2`-octant occupancy-mask DDA for the games.
 - [hunk_seams_plan](seiche_docs/implementation_strategy/2026-12-08_hunk_seams_plan.md) — **plan, 2026-12-08; S1 to S5 built 2026-12-09**: the five seams Isocosm's hunks plan waits on: the site store in `nisus` (T2's store half), joints, shared voxel shapes and explicit mass in `conatus`, content grids in `modulus`'s atlas, `tenant` as plain data (TN's close).
 
