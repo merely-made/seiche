@@ -3,7 +3,7 @@ name = "tenant"
 version = "0.0.1"
 edition = "2024"
 
-rust-version = "1.97.1"
+rust-version = "1.101"
 license.workspace = true
 description = "The stack's plain render data: host device, camera, and the light block with its GPU form."
 repository = "https://github.com/merely-made/seiche"

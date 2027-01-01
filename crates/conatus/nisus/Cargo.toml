@@ -3,7 +3,7 @@ name = "nisus"
 version = "0.1.0"
 edition = "2024"
 
-rust-version = "1.97.1"
+rust-version = "1.101"
 license.workspace = true
 description = "Generic revisioned voxel chunks, edit mechanics and the sparse site store for Merely spatial applications and games."
 repository = "https://github.com/merely-made/seiche"

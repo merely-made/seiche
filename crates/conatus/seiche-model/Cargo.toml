@@ -1,5 +1,5 @@
 [package]
-rust-version = "1.97.1"
+rust-version = "1.101"
 name = "seiche-model"
 version = "0.0.1"
 edition = "2024"
